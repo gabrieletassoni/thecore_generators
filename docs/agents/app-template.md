@@ -47,22 +47,21 @@ happened.
 **Gemfile floors and pins (thecore_devcontainer#17)**: each floor is the first release carrying a
 fix the pilot (mytask-imas) depends on, so `bundle update --conservative` from an old lock can't
 stay below it: `model_driven_api >= 3.13.2` (JSON with `include:` on Rails 8.1),
-`thecore_ui_rails_admin >= 3.8.7`, `thecore_backend_commons ~> 3.11` (the first on Rails 8.1),
-`thecore_auth_commons >= 3.6.3` (the last two are transitive and get their own line only for the
-floor), and `rails ~> 8.1.4, >= 8.1.4.1`/`puma >= 7.2.1`, whose lines `rails new` already writes,
+`thecore_ui_rails_admin >= 3.8.7`, `thecore_backend_commons ~> 3.16` (Solid Cable),
+`thecore_background_jobs ~> 3.3` (Solid Queue), `thecore_auth_commons >= 3.6.3` (the last three
+are transitive and get their own line only for the floor), and `rails ~> 8.1.4, >= 8.1.4.1`/`puma >= 7.2.1`, whose lines `rails new` already writes,
 so they're rewritten with `gsub_file` (a second `gem` line with a different requirement is a
 Bundler error). New apps start on Rails 8.1 (ADR 0033 in mytask-imas, Odoo #6091); `~> 8.1.4`
-keeps them below 8.2, which the 3.x ATOMs don't support. Two pins stay, each with its reason in
-the template: `redis < 6` (the pilot's line: Action Cable 8.1 accepts `< 7`, but redis 6 is
-untried with redis-namespace and Sidekiq 7) and `connection_pool ~> 2.4` (Sidekiq <= 7.3.9 breaks on connection_pool 3 without capping
-it; drop the pin once `thecore_background_jobs` moves to Sidekiq 8). **Only raise a floor to a
-version published on RubyGems**: S1 runs a real `bundle lock`. `thecore_backend_commons`' floor is
-3.11.0 (Odoo #6089: `rails-i18n` 8, so it resolves on Rails 8.1); 3.10.0 brought no job retries
-by default, failures set capped at 1, `THECORE_JOB_RETRIES`/`THECORE_FAILED_JOBS_KEPT`
-(thecore_devcontainer#16, #22, #23).
-The "optional" commented block lists only gems not already in the bundle; `thecore_settings`,
-`thecore_background_jobs` and `thecore_ui_commons` are named as dependencies instead. S1 asserts
-the floors on the Gemfile's requirements and on the resolved lock (`assert_gem_floor_practices`).
+keeps them below 8.2, which the 3.x ATOMs don't support. No pins: the `redis < 6` and
+`connection_pool ~> 2.4` pins of the Sidekiq/Redis runtime are gone with it (#29), and the
+Gemfile must not mention Sidekiq, Redis or connection_pool at all. **Only raise a floor to a
+version published on RubyGems**: S1 runs a real `bundle lock`. `thecore_backend_commons` 3.16.0
+and `thecore_background_jobs` 3.3.0 are the first releases carrying the Solid Cable/Solid Queue
+runtime (ADR 0017 in thecore); the core test checks both floors on every run.
+The "optional" commented block lists only gems not already in the bundle; `thecore_settings` and
+`thecore_ui_commons` are named as dependencies instead. S1 asserts the floors on the Gemfile's
+requirements and on the resolved lock (`assert_gem_floor_practices`: no redis, redis-namespace or
+Sidekiq gem in it; solid_queue and solid_cable are).
 
 **What the Thecore engines need before anything boots the app (Odoo #6091)**: written at
 template time, before Rails' own `after_bundle` steps (`importmap:install` already boots the app)
@@ -88,14 +87,22 @@ turns the layout's `stylesheet_link_tag :app` (Propshaft's "every stylesheet" na
 raised AssetNotFound on every page with the layout) into `"application"`; a
 7.2 `rails new` without `--asset-pipeline=sprockets` still gets the warning.
 
-**The Thecore 3 runtime, not Rails 8's defaults (#27, stage 1)**: release/3 apps run like the
-pilot: jobs on Sidekiq (thecore_backend_commons sets the production adapter), Action Cable on
-Redis (`REDIS_URL`), one production database (a Thecore deploy has one), the Thecore Dockerfile.
-Solid Queue/Cache/Cable, Kamal and Thruster come with release/4 (ADR 0035 in mytask-imas; stages
-2 and 3 of #27). The template produces what `rails new --skip-solid --skip-kamal --skip-thruster`
-writes, except SSL: `--skip-kamal` also turns on `force_ssl`/`assume_ssl`, while a Thecore
-installation terminates SSL at its proxy, so those stay commented out (which is why the caller
-should **not** pass the switches; the template does it). It sets the three switches on the
+**The Thecore 3 runtime, not Rails 8's defaults (#27, #29)**: release/3 apps run like the
+pilot (ADR 0017 in thecore): jobs on Solid Queue (thecore_background_jobs sets the production
+adapter) and Action Cable on Solid Cable, both in the one production database (a Thecore deploy
+has one), the Thecore Dockerfile; no Sidekiq, no Redis, no Solid Cache, Kamal or Thruster. Solid
+Queue and Solid Cable are dependencies of the ATOMs, never Gemfile lines; their tables come from
+the engines' migrations and their files from the ATOMs' install generators, which the installer
+chain runs last: `thecore_backend_commons:install` (`config/cable.yml`) and
+`thecore_background_jobs:install` (`bin/jobs`, the worker's command, and
+`config.thecore_background_jobs.redis_import_at_boot = false` in `config/environments/test.rb`,
+the only Redis mention a new app has). The template also writes that same Solid Cable
+`cable.yml` itself, at template time, so a declined chain doesn't leave the Redis one
+`--skip-solid` writes; the core test compares it byte for byte with the generator's template in
+the bundled `thecore_backend_commons`. Otherwise the template produces what `rails new
+--skip-solid --skip-kamal --skip-thruster` writes, except SSL: `--skip-kamal` also turns on
+`force_ssl`/`assume_ssl`, while a Thecore installation terminates SSL at its proxy, so those stay
+commented out (which is why the caller should **not** pass the switches; the template does it). It sets the three switches on the
 generator (`self.options = options.merge(...)`, as Rails' own implied options do), so Rails'
 `run_kamal` (`kamal init`, `config/deploy.yml`, `.kamal/`) and `run_solid` (the
 `solid_*:install` commands: `config/{queue,cache,recurring}.yml`, `db/*_schema.rb`, `bin/jobs`,
@@ -105,12 +112,15 @@ comments out of the Gemfile, the production `database.yml` from `primary`/`cache
 to one database, the Solid Queue Puma plugin, `bin/thrust` and the Kamal lines of
 `.dockerignore`. Rails 7.2's `rails new` writes none of it, so every step is a no-op there. The
 template tests check the files (`assert_thecore3_runtime_practices`) and compare `database.yml`,
-`puma.rb`, `cable.yml`, `.dockerignore` and `production.rb` (SSL lines aside) byte for byte with
+`puma.rb`, `.dockerignore` and `production.rb` (SSL lines aside) byte for byte with
 a reference `rails new --skip-solid --skip-kamal --skip-thruster` of the same name
 (`assert_same_as_rails_skip_switches`, Rails 8 only); S1 checks the files on the real samples;
-S3 also checks that the
-lock and no file mention them, and boots the app in production: `queue_adapter_name` sidekiq,
-cable adapter redis, one production database.
+S3 also checks the lock (solid_queue and solid_cable in it; no Solid Cache, Kamal, Thruster,
+redis, redis-namespace or Sidekiq gem), `bin/jobs` and the test-env switch, that no file
+mentions Solid Cache, Kamal, Thruster, Sidekiq or Redis (the switch aside), and boots the app in
+production without `REDIS_URL`: `queue_adapter_name` solid_queue, cable adapter solid_cable, one
+production database. (`redis-client` stays in the lock: `thecore_background_jobs` uses it for the
+one-shot import of an old installation's Redis jobs.)
 
 **No root `Dockerfile` (thecore_devcontainer#7)**: `rails new` writes a Kamal-style root
 `Dockerfile` and the `bin/docker-entrypoint` it runs. The Thecore build script

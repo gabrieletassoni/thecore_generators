@@ -394,8 +394,11 @@ New apps start on Rails 8.1. Rails 8's `rails new` only generates Propshaft (the
 RailsAdmin 3 and the Thecore UI need, writes `app/assets/config/manifest.js` and links
 `"application"` in the layout (Propshaft's `:app` doesn't exist in Sprockets). With Rails 7.2's
 `rails new`, keep passing `--asset-pipeline=sprockets`. The app runs on the Thecore 3 runtime,
-not Rails 8's defaults: Sidekiq, Action Cable on Redis, one production database, no Solid
-Queue/Cache/Cable, Kamal or Thruster (they come with release/4, #27). The template does what
+not Rails 8's defaults: jobs on Solid Queue and Action Cable on Solid Cable, both in the one
+production database (ADR 0017 in thecore, #29), no Sidekiq, Redis, Solid Cache, Kamal or Thruster.
+Solid Queue and Solid Cable come with the Thecore ATOMs and their install generators
+(`thecore_backend_commons:install`, `thecore_background_jobs:install`, run last by the installer
+chain), not Rails' multi-database setup. The template does what
 `--skip-solid --skip-kamal --skip-thruster` do, so don't pass them: `--skip-kamal` would also
 turn on `force_ssl`, and a Thecore installation terminates SSL at its proxy.
 
@@ -411,10 +414,11 @@ for the full design and why the two stay separate).
   (`:development`). `thecore_generators` itself is added too, `group: :development` — so the
   generated app can immediately use every generator/task documented above without a manual
   Gemfile edit first.
-- **Security floors and pins** — `thecore_backend_commons ~> 3.11` and `thecore_auth_commons >=
-  3.6.3` (transitive, listed for their floor), `rails ~> 8.1.4, >= 8.1.4.1` (never 8.2, which the
-  3.x ATOMs don't support), `puma >= 7.2.1`, and the pins `redis < 6` (the pilot's line) and
-  `connection_pool ~> 2.4` (Sidekiq 7). Each carries its reason in a Gemfile comment.
+- **Security and runtime floors** — `thecore_backend_commons ~> 3.16` (Solid Cable),
+  `thecore_background_jobs ~> 3.3` (Solid Queue) and `thecore_auth_commons >= 3.6.3` (transitive,
+  listed for their floor), `rails ~> 8.1.4, >= 8.1.4.1` (never 8.2, which the 3.x ATOMs don't
+  support), `puma >= 7.2.1`. Each carries its reason in a Gemfile comment; no Sidekiq or Redis
+  pins.
 - **What the Thecore engines need before the app can boot** — `config/initializers/00_devise_orm.rb`
   (Devise's ActiveRecord hook: the engines load `User` at boot), the pilot's empty
   `app/models/ability.rb` (permissions come from thecore_auth_commons) and
@@ -424,8 +428,8 @@ for the full design and why the two stay separate).
   `thecore_tcp_debug`, `thecore_download_documents`, `thecore_dataentry_commons`, each with a
   one-line purpose comment — discoverable but off by default, the same "commented but documented"
   philosophy ADR 0005 applies to the devcontainer's `gh`/`glab` CLI mounts below.
-  `thecore_settings`, `thecore_background_jobs` and `thecore_ui_commons` are named as already in
-  the bundle (dependencies of the gems above), not offered.
+  `thecore_settings` and `thecore_ui_commons` are named as already in the bundle (dependencies
+  of the gems above), not offered.
 - **`vendor/submodules/`/`vendor/external/`** — created empty (a `.keep` file each), not
   pre-wired with any submodule or gem. Per ADR 0005 these are developer-convenience clone
   locations, not template content.
@@ -454,8 +458,10 @@ for the full design and why the two stay separate).
   generates are removed, so the Thecore build script (`app-compile.sh` in `thecore_devcontainer`)
   builds the app with the Thecore Dockerfile instead of Rails' own. `.dockerignore` is kept.
 - **The standard installer chain** (`devise:install`, `rails_admin:install`, `active_storage:
-  install`, `action_text:install`, `action_mailbox:install`, `erd:install`; `devise:install`
-  with `--orm=active_record`, since this gem is the app's generator ORM;
+  install`, `action_text:install`, `action_mailbox:install`, `erd:install`, then
+  `thecore_backend_commons:install` (Solid Cable's `config/cable.yml`) and
+  `thecore_background_jobs:install` (`bin/jobs`, the Solid Queue worker's command);
+  `devise:install` with `--orm=active_record`, since this gem is the app's generator ORM;
   each preceded by the necessary `bundle install`) is genuinely optional, gated behind an
   interactive prompt (`yes?`, wrapped in `after_bundle` so it only ever runs once the gems
   above are actually bundled) — a developer bootstrapping without network access can decline

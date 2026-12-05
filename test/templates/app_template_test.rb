@@ -70,6 +70,15 @@ class AppTemplateTest < Minitest::Test
           "expected the Gemfile to #{ok ? "accept" : "refuse"} rails #{version}"
       end
 
+      # The first releases carrying the Solid Queue/Solid Cable runtime (ADR 0017 in thecore, #29):
+      # both arrive as dependencies, so each has its own line for the floor.
+      GEM_FLOORS.slice("thecore_backend_commons", "thecore_background_jobs").each do |name, (fixed, below)|
+        dep = dsl.dependencies.find { |d| d.name == name }
+        assert dep, "expected an active `#{name}` line, for its floor"
+        assert dep.requirement.satisfied_by?(Gem::Version.new(fixed)), "expected the Gemfile to accept #{name} #{fixed}"
+        refute dep.requirement.satisfied_by?(Gem::Version.new(below)), "expected the Gemfile to refuse #{name} #{below}"
+      end
+
       # What the Thecore engines need before anything can boot the app (Rails' own
       # importmap:install, devise:install, every bin/rails command): Devise's ORM hook, since
       # they load `User` at boot, and the app's Ability, which thecore_auth_commons references.
@@ -109,7 +118,8 @@ class AppTemplateTest < Minitest::Test
           "expected `#{gem_name}` to be listed commented-out with a purpose comment, discoverable but off by default")
       end
       # Gems that arrive as dependencies anyway are named as such, never offered as optional.
-      %w[thecore_settings thecore_background_jobs thecore_ui_commons].each do |gem_name|
+      # thecore_background_jobs arrives the same way but has an active line, for its floor.
+      %w[thecore_settings thecore_ui_commons].each do |gem_name|
         refute_match(/^\s*#?\s*gem ["']#{gem_name}["']/, gemfile, "`#{gem_name}` is already a dependency, not optional")
         assert_match(/^#.*#{gem_name} \(via thecore_/, gemfile, "expected `#{gem_name}` named as already in the bundle")
       end
@@ -243,19 +253,33 @@ class AppTemplateTest < Minitest::Test
         # The fixture samples bring no tests of their own: what matters is a green, booting suite.
         assert_match(/\d+ runs, \d+ assertions, 0 failures, 0 errors/, output)
         run.call("bin/rails", "runner", "Rails.application.eager_load!", chdir: app_path, extra: test_env)
-        # The Thecore 3 runtime after a real bundle and every installer: none of Rails 8's
-        # Solid/Kamal/Thruster pieces is in the lock, on disk or referenced anywhere.
+        # The Thecore 3 runtime after a real bundle and every installer (ADR 0017 in thecore):
+        # Solid Queue and Solid Cable arrive through the Thecore ATOMs; Solid Cache, Kamal,
+        # Thruster, Sidekiq and Redis are nowhere in the lock, on disk or referenced anywhere.
         assert_thecore3_runtime_practices(app_path)
         locked = Bundler::LockfileParser.new(File.read(File.join(app_path, "Gemfile.lock"))).specs.map(&:name)
         assert_empty locked & RAILS8_RUNTIME_GEMS, "expected none of #{RAILS8_RUNTIME_GEMS} in the lock"
+        assert_empty locked & NO_REDIS_RUNTIME_GEMS, "expected none of #{NO_REDIS_RUNTIME_GEMS} in the lock"
+        assert_empty locked.grep(/\Asidekiq/), "expected no Sidekiq gem in the lock"
+        assert_equal THECORE3_RUNTIME_GEMS, locked & THECORE3_RUNTIME_GEMS, "expected #{THECORE3_RUNTIME_GEMS} in the lock"
+        # thecore_background_jobs:install wrote the worker's command and the test-env switch.
+        jobs = File.join(app_path, "bin/jobs")
+        assert File.executable?(jobs), "expected an executable bin/jobs (thecore_background_jobs:install)"
+        assert_match(/SolidQueue::Cli\.start/, File.read(jobs))
+        test_rb = File.read(File.join(app_path, "config/environments/test.rb"))
+        assert_includes test_rb, REDIS_IMPORT_SWITCH, "expected the first-boot Redis import off in tests"
         leftovers = Dir.glob("**/*", File::FNM_DOTMATCH, base: app_path).reject do |f|
           f.start_with?("log/", "tmp/", "storage/", ".git/") || f == "Gemfile.lock" ||
             File.directory?(File.join(app_path, f))
-        end.select { |f| File.read(File.join(app_path, f)).scrub.match?(/solid_(queue|cache|cable)|kamal|thrust/i) }
-        assert_empty leftovers, "expected no file to reference Solid Queue/Cache/Cable, Kamal or Thruster"
-        # Production boots on the pilot's runtime: Sidekiq (set by thecore_backend_commons),
-        # Action Cable on Redis, one database. The Thecore engines read their settings at boot,
-        # so it connects to this test's own throwaway test database, never another one.
+        end.select do |f|
+          text = File.read(File.join(app_path, f)).scrub
+          text = text.sub(REDIS_IMPORT_SWITCH, "") if f == "config/environments/test.rb"
+          text.match?(/solid_cache|kamal|thrust|sidekiq|redis/i)
+        end
+        assert_empty leftovers, "expected no file to reference Solid Cache, Kamal, Thruster, Sidekiq or Redis"
+        # Production boots on Solid Queue (set by thecore_background_jobs) and Solid Cable, one
+        # database, no REDIS_URL. The Thecore engines read their settings at boot, so it connects
+        # to this test's own throwaway test database, never another one.
         s3_database_url = URI::Generic.build(
           scheme: "postgres", host: ENV.fetch("PGHOST", "db"), port: ENV.fetch("PGPORT", 5432).to_i,
           userinfo: "#{ENV.fetch("PGUSER", "postgres")}:#{ENV.fetch("PGPASSWORD", "postgres")}",
@@ -265,8 +289,8 @@ class AppTemplateTest < Minitest::Test
           'print [ActiveJob::Base.queue_adapter_name, ActionCable.server.config.cable["adapter"], ' \
           'ActiveRecord::Base.configurations.configs_for(env_name: "production").map(&:name)].inspect',
           chdir: app_path, extra: { "RAILS_ENV" => "production", "SECRET_KEY_BASE_DUMMY" => "1",
-                                    "REDIS_URL" => "redis://localhost:6379/1", "DATABASE_URL" => s3_database_url })
-        assert_includes prod, '["sidekiq", "redis", ["primary"]]'
+                                    "REDIS_URL" => nil, "DATABASE_URL" => s3_database_url })
+        assert_includes prod, '["solid_queue", "solid_cable", ["primary"]]'
 
         # A page with the app's own layout renders (its stylesheet resolves in Sprockets).
         rendered = run.call("bin/rails", "runner",
@@ -280,21 +304,41 @@ class AppTemplateTest < Minitest::Test
   end
 
   # Rails 8's runtime defaults the Thecore 3 stack replaces (thecore_generators#27, stage 1).
-  RAILS8_RUNTIME_GEMS = %w[solid_cache solid_queue solid_cable kamal thruster].freeze
+  RAILS8_RUNTIME_GEMS = %w[solid_cache kamal thruster].freeze
+  # Solid Queue and Solid Cable are the Thecore 3 runtime (ADR 0017 in thecore, #29), but they
+  # come as dependencies of thecore_background_jobs/thecore_backend_commons: never a Gemfile line.
+  THECORE3_RUNTIME_GEMS = %w[solid_cable solid_queue].freeze
+  # The runtime ADR 0017 retired: no Gemfile line, no lock entry (Sidekiq gems are matched by prefix).
+  NO_REDIS_RUNTIME_GEMS = %w[redis redis-namespace].freeze
+  # Rails' multi-database Solid files: the Thecore ATOMs keep their config in the gems and their
+  # tables in the app's one database, so `rails new`'s `solid_*:install` files never appear.
+  # bin/jobs is written by thecore_background_jobs:install, in the installer chain (S3).
   RAILS8_RUNTIME_FILES = %w[
-    config/deploy.yml .kamal bin/kamal bin/thrust bin/jobs config/queue.yml config/cache.yml
+    config/deploy.yml .kamal bin/kamal bin/thrust config/queue.yml config/cache.yml
     config/recurring.yml db/cache_schema.rb db/queue_schema.rb db/cable_schema.rb
   ].freeze
+  # The only mention of Redis allowed in a new app: thecore_background_jobs:install's switch that
+  # keeps the one-shot import of an old installation's Redis jobs out of the tests.
+  REDIS_IMPORT_SWITCH = "  # No first-boot Redis import in tests (thecore_background_jobs).\n" \
+                        "  config.thecore_background_jobs.redis_import_at_boot = false\n"
 
-  # A new app runs on the pilot's (mytask-imas) Thecore 3 runtime, not on Rails 8's defaults:
-  # Sidekiq (thecore_backend_commons sets the production adapter), Action Cable on Redis, one
-  # production database (a Thecore deploy has one), the Thecore Dockerfile instead of Kamal and
-  # Thruster. Solid Queue/Cable/Cache arrive with release/4 (ADR 0035 in mytask-imas, #27).
+  # thecore_backend_commons:install's cable.yml, from the gem this suite bundles: the template
+  # writes the same file, so the app has it even when the installer chain is declined.
+  def thecore_backend_commons_cable_yml
+    spec = Gem.loaded_specs.fetch("thecore_backend_commons")
+    File.read(File.join(spec.full_gem_path, "lib/generators/thecore_backend_commons/install/templates/cable.yml"))
+  end
+
+  # A new app runs on the pilot's (mytask-imas) Thecore 3 runtime, not on Rails 8's defaults
+  # (ADR 0017 in thecore, #29): jobs on Solid Queue (thecore_background_jobs sets the production
+  # adapter), Action Cable on Solid Cable, both in the one production database (a Thecore deploy
+  # has one), the Thecore Dockerfile instead of Kamal and Thruster; no Sidekiq, no Redis.
   def assert_thecore3_runtime_practices(app_path)
     gemfile = File.read(File.join(app_path, "Gemfile"))
-    RAILS8_RUNTIME_GEMS.each do |name|
+    (RAILS8_RUNTIME_GEMS + THECORE3_RUNTIME_GEMS + NO_REDIS_RUNTIME_GEMS + %w[connection_pool]).each do |name|
       refute_match(/^\s*gem ["']#{name}["']/, gemfile, "expected no `#{name}` in the Gemfile")
     end
+    refute_match(/sidekiq|redis|connection_pool/i, gemfile, "expected no Sidekiq/Redis pin or comment in the Gemfile")
     refute_match(/Use the database-backed adapters|kamal-deploy|basecamp\/thruster/, gemfile,
       "expected the removed gems' comments gone too")
     RAILS8_RUNTIME_FILES.each do |file|
@@ -317,15 +361,19 @@ class AppTemplateTest < Minitest::Test
       "expected a single production database, not primary/cache/queue/cable"
     refute database["production"].key?("primary"), "expected no multi-database production config"
 
-    cable = YAML.safe_load(ERB.new(File.read(File.join(app_path, "config/cable.yml"))).result, aliases: true)
-    assert_equal "redis", cable.dig("production", "adapter")
-    assert_equal "#{File.basename(app_path)}_production", cable.dig("production", "channel_prefix")
-    assert_match(/ENV\.fetch\("REDIS_URL"\)/, File.read(File.join(app_path, "config/cable.yml")))
+    cable_yml = File.read(File.join(app_path, "config/cable.yml"))
+    assert_equal thecore_backend_commons_cable_yml, cable_yml,
+      "expected config/cable.yml to be thecore_backend_commons:install's"
+    cable = YAML.safe_load(ERB.new(cable_yml).result, aliases: true)
+    assert_equal "solid_cable", cable.dig("production", "adapter")
+    refute cable["production"].key?("connects_to"), "expected Solid Cable in the app's one database"
   end
 
   # The runtime files are exactly what `rails new --skip-solid --skip-kamal --skip-thruster`
   # writes for an app of the same name, except the two SSL lines `--skip-kamal` turns on (a
-  # Thecore installation terminates SSL at its proxy). Rails 7.2 has no such switches.
+  # Thecore installation terminates SSL at its proxy) and cable.yml, which is Solid Cable's
+  # (thecore_backend_commons:install's), not the Redis one `--skip-solid` writes. Rails 7.2 has
+  # no such switches.
   def assert_same_as_rails_skip_switches(app_path)
     skip "Rails #{Rails.version} has no --skip-solid/--skip-kamal" if Rails::VERSION::MAJOR < 8
 
@@ -338,7 +386,7 @@ class AppTemplateTest < Minitest::Test
       )
       assert status.success?, "reference `rails new` failed:\n#{stdout}\n#{stderr}"
 
-      %w[config/database.yml config/puma.rb config/cable.yml .dockerignore].each do |file|
+      %w[config/database.yml config/puma.rb .dockerignore].each do |file|
         assert_equal File.read(File.join(reference, file)), File.read(File.join(app_path, file)),
           "expected #{file} to be what `rails new --skip-solid --skip-kamal --skip-thruster` writes"
       end
@@ -677,11 +725,10 @@ class AppTemplateTest < Minitest::Test
     "puma" => %w[7.2.1 7.2.0], # PROXY protocol v1 CVE-2026-47736/47737
     "model_driven_api" => %w[3.13.2 3.13.1], # JSON with include: works on Rails 8.1 (3.13.1: no class instantiated from the path)
     "thecore_auth_commons" => %w[3.6.3 3.6.2], # OAuth takes the identity only from OmniAuth
-    "thecore_backend_commons" => %w[3.11.0 3.10.0], # resolves on Rails 8.1 (3.10.0: no job retries, failures capped)
+    "thecore_backend_commons" => %w[3.16.0 3.15.0], # Action Cable on Solid Cable (ADR 0017 stage 2)
+    "thecore_background_jobs" => %w[3.3.0 3.2.0], # Solid Queue, every framework job on a polled queue
     "thecore_ui_rails_admin" => %w[3.8.7 3.8.6] # RailsAdmin's User create form answered 500 under Devise 5
   }.freeze
-  # Kept on the pilot's redis 5 line: redis 6 is untried with redis-namespace and Sidekiq 7.
-  REDIS_BROKEN = "6.0.0"
 
   # The pilot's Gemfile floors and pins (thecore_devcontainer#17), checked twice: on the
   # Gemfile's requirements, and on a real `bundle lock` against rubygems.org, which must
@@ -699,9 +746,9 @@ class AppTemplateTest < Minitest::Test
       refute reqs.all? { |r| r.satisfied_by?(Gem::Version.new(vulnerable)) },
         "expected the Gemfile to refuse #{name} #{vulnerable}"
     end
-    assert requirements["redis"], "expected the Gemfile to pin redis for Action Cable's adapter"
-    refute requirements["redis"].all? { |r| r.satisfied_by?(Gem::Version.new(REDIS_BROKEN)) },
-      "expected the Gemfile to refuse redis #{REDIS_BROKEN}, which the pilot hasn't tried"
+    (NO_REDIS_RUNTIME_GEMS + %w[connection_pool]).each do |name|
+      refute requirements[name], "expected no #{name} pin: nothing runs on Sidekiq or Redis (ADR 0017)"
+    end
 
     stdout, stderr, status = Bundler.with_unbundled_env do
       Open3.capture3({ "BUNDLE_GEMFILE" => gemfile }, "bundle", "lock", chdir: app_path)
@@ -711,9 +758,9 @@ class AppTemplateTest < Minitest::Test
     GEM_FLOORS.each do |name, (fixed, _)|
       assert_operator locked.fetch(name), :>=, Gem::Version.new(fixed), "expected #{name} >= #{fixed} in the lock"
     end
-    assert_operator locked.fetch("redis"), :<, Gem::Version.new(REDIS_BROKEN), "expected redis < 6 in the lock"
-    # Sidekiq 7 (via thecore_background_jobs) broke on connection_pool 3; 7.3.10 caps it itself.
-    assert_operator locked.fetch("connection_pool"), :<, Gem::Version.new("3"), "expected connection_pool 2.x in the lock"
+    assert_empty locked.keys & NO_REDIS_RUNTIME_GEMS, "expected none of #{NO_REDIS_RUNTIME_GEMS} in the lock"
+    assert_empty locked.keys.grep(/\Asidekiq/), "expected no Sidekiq gem in the lock"
+    THECORE3_RUNTIME_GEMS.each { |name| assert locked.key?(name), "expected #{name} in the lock" }
   end
 
   AGENT_DOCS = %w[issue-tracker.md triage-labels.md domain.md].freeze
@@ -760,7 +807,10 @@ class AppTemplateTest < Minitest::Test
     conventions = markdown_section(claude_md, "## Code conventions")
     assert_match(/retr(y|ied)/i, conventions, "expected the no-job-retries rule")
     assert_match(/serializable/i, conventions, "expected the serializable job arguments rule")
-    assert_match(/Base64/, conventions, "expected the Base64-for-binary job arguments rule")
+    # Solid Queue (ADR 0017 in thecore) stores arguments as JSON in the jobs table: a file's bytes
+    # never go in, the file is stored and the record passed (the Sidekiq-era rule was Base64).
+    assert_match(/never a file's bytes.*store the file.*pass the record/m, conventions,
+      "expected the store-the-file-pass-the-record job arguments rule")
     assert_match(/Arel\.sql/, conventions, "expected the Arel.sql rule")
     assert_match(/ThecoreSettings::Setting\.find_by/, conventions, "expected the settings-read-at-runtime rule")
     assert_match(%r{vendor/deploytargets/.*SECRET_KEY_BASE|SECRET_KEY_BASE.*vendor/deploytargets/}m, claude_md,

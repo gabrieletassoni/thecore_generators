@@ -40,16 +40,19 @@ gem "sassc-rails"
 #     Devise 5, which thecore_auth_commons 3.6.3 requires.
 gem "model_driven_api", "~> 3.13", ">= 3.13.2"
 gem "thecore_ui_rails_admin", "~> 3.8", ">= 3.8.7"
-# Both already arrive as dependencies of the two gems above; listed only for their floors.
-#   - thecore_backend_commons 3.11.0: the first that resolves on Rails 8.1 (rails-i18n 8).
-#     Since 3.10.0 no job is retried by default and only the latest
-#     failed job is kept (sidekiq-failures set capped at 1), so failing jobs can't fill
-#     Redis; THECORE_JOB_RETRIES / THECORE_FAILED_JOBS_KEPT change both per installation.
-#     It also carries 3.9.1's ActionCable JWT verification and 3.9.0's roo 3 (rubyzip
+# All three already arrive as dependencies of the two gems above; listed only for their floors.
+#   - thecore_backend_commons 3.16.0: Action Cable on Solid Cable in the app's own database
+#     (ADR 0017 in thecore, stage 2; its `thecore_backend_commons:install` writes cable.yml, the
+#     solid_cable_messages migration is in the engine). It also carries 3.11.0's Rails 8.1
+#     support (rails-i18n 8), 3.9.1's ActionCable JWT verification and 3.9.0's roo 3 (rubyzip
 #     >= 3.4, CVE-2026-85396).
+#   - thecore_background_jobs 3.3.0: jobs on Solid Queue in the app's own database (ADR 0017,
+#     stage 1; its `thecore_background_jobs:install` writes bin/jobs), every framework job on a
+#     queue the worker polls. No job is retried by default (THECORE_JOB_RETRIES changes it).
 #   - thecore_auth_commons 3.6.3: OAuth login takes the identity only from OmniAuth's
 #     verified data, never from request params (3.6.2: no fixed initial admin password).
-gem "thecore_backend_commons", "~> 3.11"
+gem "thecore_backend_commons", "~> 3.16"
+gem "thecore_background_jobs", "~> 3.3"
 gem "thecore_auth_commons", "~> 3.6", ">= 3.6.3"
 # `rails new` already declares rails and puma: their lines are rewritten, since a second
 # `gem` line with a different requirement is a Bundler error.
@@ -59,19 +62,6 @@ gem "thecore_auth_commons", "~> 3.6", ">= 3.6.3"
 #   - puma 7.2.1: fixes the PROXY protocol v1 CVE-2026-47736/47737.
 gsub_file "Gemfile", /^gem ["']rails["'].*$/, 'gem "rails", "~> 8.1.4", ">= 8.1.4.1"'
 gsub_file "Gemfile", /^gem ["']puma["'].*$/, 'gem "puma", ">= 7.2.1"'
-# Pins still needed (checked against rubygems.org on 2026-11-09):
-#   - redis < 6: the line the pilot runs. Action Cable 7.2's Redis adapter (production's
-#     cable.yml) refused redis 6 at load; 8.1's accepts `< 7`, but redis 6 is untried with
-#     redis-namespace and Sidekiq 7 (via thecore_background_jobs), which only ask for
-#     `>= 4`. Lift it once the pilot runs on redis 6.
-#   - connection_pool ~> 2.4: connection_pool 3 changed TimedStack#pop and breaks Sidekiq
-#     7's scheduler thread. Sidekiq 7.3.10 caps it below 3 itself, but 7.3.9 and earlier
-#     don't, and Bundler can still pick that pair: a fresh resolve of this gem's own dev
-#     bundle took sidekiq 7.3.9 with connection_pool 3.0.2 (a fresh app took 7.3.10).
-#     thecore_background_jobs keeps `sidekiq ~> 7.0`, so drop this pin once it moves to
-#     Sidekiq 8 (which requires connection_pool >= 3).
-gem "redis", "< 6"
-gem "connection_pool", "~> 2.4"
 gem "rails-erd", group: :development
 
 # thecore_generators itself is dev-tooling only (it hooks `rails g model`/`migration`,
@@ -90,7 +80,6 @@ append_to_file "Gemfile", <<~RUBY
 
   # Already in the bundle as dependencies of the gems above, so don't add them:
   #   thecore_settings (via thecore_auth_commons)
-  #   thecore_background_jobs (via thecore_backend_commons)
   #   thecore_ui_commons (via thecore_ui_rails_admin)
 
   # The rest of the generic Thecore ecosystem — uncomment only what you need.
@@ -164,14 +153,17 @@ create_file "app/models/ability.rb", <<~RUBY, skip: true
   end
 RUBY
 
-# --- The Thecore 3 runtime, not Rails 8's defaults (#27, stage 1) -------------
-# release/3 apps run like the pilot (mytask-imas): jobs on Sidekiq (thecore_backend_commons
-# sets the production adapter), Action Cable on Redis, one production database (a Thecore
-# deploy has one), built with the Thecore Dockerfile. Rails 8's Solid Queue/Cache/Cable, Kamal
-# and Thruster come with release/4 (ADR 0035 in mytask-imas). The result is what `rails new
-# --skip-solid --skip-kamal --skip-thruster` writes, except SSL: `--skip-kamal` would also turn
-# on `force_ssl`/`assume_ssl`, while a Thecore installation terminates SSL at its proxy, so they
-# stay commented out. Done here, not left to the caller, so "Create App" and a bare
+# --- The Thecore 3 runtime, not Rails 8's defaults (#27, #29) -----------------
+# release/3 apps run like the pilot (mytask-imas, ADR 0017 in thecore): jobs on Solid Queue
+# (thecore_background_jobs sets the production adapter) and Action Cable on Solid Cable, both in
+# the app's one production database (a Thecore deploy has one), no Sidekiq and no Redis, built
+# with the Thecore Dockerfile. Solid Queue and Solid Cable come as dependencies of the Thecore
+# ATOMs, with their tables in the ATOMs' migrations and their config written by the ATOMs' install
+# generators (installer chain below), never Rails' multi-database Solid setup; Solid Cache, Kamal
+# and Thruster are not used. The result is what `rails new --skip-solid --skip-kamal
+# --skip-thruster` writes, except SSL (`--skip-kamal` would also turn on `force_ssl`/
+# `assume_ssl`, while a Thecore installation terminates SSL at its proxy, so they stay commented
+# out) and cable.yml (below). Done here, not left to the caller, so "Create App" and a bare
 # `rails new -m` give the same app; Rails 7.2's `rails new` writes none of it.
 #
 # The skeleton is already written when the template runs, but Rails' own `run_kamal` (`kamal
@@ -198,6 +190,29 @@ end
 gsub_file "config/puma.rb", /^# Run the Solid Queue supervisor inside of Puma.*\nplugin :solid_queue.*\n\n?/, "" if File.exist?(File.join(destination_root, "config/puma.rb"))
 gsub_file ".dockerignore", /^# Ignore Kamal files\.\n(?:\/.*\n)+\n?/, "" if File.exist?(File.join(destination_root, ".dockerignore"))
 remove_file "bin/thrust"
+
+# Action Cable on Solid Cable, not the Redis adapter (REDIS_URL) `--skip-solid` writes: the same
+# file `thecore_backend_commons:install` writes in the installer chain below, so the app has it
+# even when the chain is declined (the template can't run the generator before the bundle).
+# The template tests compare it with that generator's template, byte for byte.
+if File.exist?(File.join(destination_root, "config/cable.yml"))
+  create_file "config/cable.yml", <<~YAML, force: true
+    # Action Cable adapters (thecore_backend_commons, thecore ADR 0017 stage 2). Production: Solid Cable,
+    # its table (solid_cable_messages, from the gem's migration) in the app's own database, no
+    # connects_to: the web process and the job worker broadcast to the same table, every web process
+    # polls it. Written by `bin/rails generate thecore_backend_commons:install`.
+    development:
+      adapter: async
+
+    test:
+      adapter: test
+
+    production:
+      adapter: solid_cable
+      polling_interval: 0.1.seconds
+      message_retention: 1.day
+  YAML
+end
 
 # --- Action Cable base classes ----------------------------------------------
 # Rails 8 no longer generates app/channels/application_cable (7.2 did), but
@@ -394,7 +409,8 @@ run_setup_now =
       abort(
         "THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS " \
         "is not -- set it to \"true\" or \"false\" to say whether the installer chain " \
-        "(devise/rails_admin/active_storage/action_text/action_mailbox/cancan/erd) should run."
+        "(devise/rails_admin/active_storage/action_text/action_mailbox/erd/thecore_backend_commons/" \
+        "thecore_background_jobs) should run."
       )
     end
     normalized = run_installers_raw.strip.downcase
@@ -408,7 +424,7 @@ run_setup_now =
   else
     yes?(
       "Run `bundle install` and the standard installer generators (devise, rails_admin, " \
-      "active_storage, action_text, action_mailbox, cancan, erd) now? (y/n)"
+      "active_storage, action_text, action_mailbox, erd, thecore_backend_commons, thecore_background_jobs) now? (y/n)"
     )
   end
 
@@ -456,4 +472,10 @@ after_bundle do
   rails_command "action_mailbox:install", abort_on_failure: true
   # No `cancan:ability`: app/models/ability.rb is written above, before anything boots.
   generate "erd:install"
+  # The Thecore 3 runtime (ADR 0017 in thecore, #29): Solid Cable's config/cable.yml (the same
+  # file the template already wrote) and Solid Queue's bin/jobs, the worker container's command,
+  # plus the switch that keeps the one-shot import of an old installation's Redis jobs out of the
+  # test environment. Their tables come from the engines' migrations (`bin/rails db:migrate`).
+  generate "thecore_backend_commons:install"
+  generate "thecore_background_jobs:install"
 end
