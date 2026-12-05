@@ -1,3 +1,18 @@
+## 3.18.0
+
+- App template: new apps run on Solid Queue and Solid Cable in the app's own PostgreSQL, no
+  Sidekiq and no Redis (#29, ADR 0017 in `thecore`), like every release/3 host. The `redis < 6`
+  and `connection_pool ~> 2.4` pins are gone; the floors are `thecore_backend_commons ~> 3.16`
+  (Solid Cable) and `thecore_background_jobs ~> 3.3` (Solid Queue, now with its own Gemfile line
+  for the floor). The installer chain ends with `thecore_backend_commons:install` (Solid Cable
+  `config/cable.yml`) and `thecore_background_jobs:install` (`bin/jobs`, and the first-boot Redis
+  import off in `config/environments/test.rb`); the template also writes that same `cable.yml`
+  itself, so a declined chain no longer leaves the Redis one `--skip-solid` writes. Production
+  boots on `solid_queue` + `solid_cable` with one database. The tests compare `cable.yml` with the
+  generator's template, check both floors, and (S1/S3) that no redis, redis-namespace or Sidekiq
+  gem is in the lock and no generated file mentions Sidekiq or Redis. The test dummy's
+  `cable.yml` is Solid Cable's too.
+
 ## 3.17.1
 
 - ATOM generator: the generated `gempush.yml` can be rerun after a failed tag push (host

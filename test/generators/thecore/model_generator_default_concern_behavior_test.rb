@@ -43,7 +43,9 @@ class Thecore::Generators::ModelGeneratorDefaultConcernBehaviorTest < Rails::Gen
     assert NoConcernFixture.include?(ModelDrivenApiDefaultJsonAttrs),
       "expected the generic default json_attrs module to be included via " \
       "ThecoreBackendCommons::DefaultModuleRegistry"
-    assert_equal({except: []}, NoConcernFixture.json_attrs)
+    # model_driven_api's default sets `except: []`; thecore_backend_commons (>= 3.14, registered
+    # after the other gems' default modules) merges its own methods into it instead of being wiped.
+    assert_equal({except: [], methods: [:assets_paths, :rich_content_html]}, NoConcernFixture.json_attrs)
     # cattr_accessor inside `included do` must land json_attrs as an *own*
     # method -- model_driven_api's /info/schema and /info/dsl introspection
     # depend on this (see ADR 0001's consequences section).
