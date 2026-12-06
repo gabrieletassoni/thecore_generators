@@ -4,6 +4,7 @@ require "tmpdir"
 require "json"
 require "yaml"
 require "uri"
+require "net/http"
 
 # The App application template (thecore_generators#17/#18, ADR 0005 in the thecore repo)
 # is a Rails application template, not a Thor::Group generator — its only real entry
@@ -22,15 +23,14 @@ require "uri"
 # both are required together, independently, to avoid any live network call.
 class AppTemplateTest < Minitest::Test
   TEMPLATE_PATH = File.expand_path("../../lib/templates/app_template.rb", __dir__)
-  GEM_ROOT = File.expand_path("../..", __dir__)
   # thecore_generators#18's asset-source override point, pinned at a fixture checked
   # into this gem's own test folder rather than thecore's real samples/ (which this
   # gem doesn't own and shouldn't duplicate a live copy of) — keeps the whole suite
   # offline and deterministic, no live HTTP calls to raw.githubusercontent.com.
   SAMPLES_FIXTURE_DIR = File.expand_path("../fixtures/thecore_samples", __dir__)
   # Seam S1 of thecore_devcontainer#5: a local checkout of thecore's REAL samples/
-  # directory (e.g. `<thecore checkout>/samples`). Unset = the real-samples test skips,
-  # so the suite stays offline by default; point it at any thecore checkout (a worktree
+  # directory (e.g. `<thecore checkout>/samples`). Unset = the real-samples test isn't
+  # defined, so the default suite has no skips and needs no thecore checkout; point it at any thecore checkout (a worktree
   # included) to test that checkout's samples through this template.
   REAL_SAMPLES_ENV = "THECORE_REAL_SAMPLES_DIR"
 
@@ -191,114 +191,119 @@ class AppTemplateTest < Minitest::Test
   # (mytask-imas) has is asserted here, one `assert_*_practices` helper per area --
   # later tickets add their own helper and call it from this one method, so the
   # expensive `rails new` runs once.
-  def test_app_generated_from_real_thecore_samples_carries_pilot_practices
-    samples_dir = real_samples_dir
-    Dir.mktmpdir do |dir|
-      app_path = File.join(dir, "sample_app")
+  # Opt-in (no skip in the default suite, ATOM test standard): defined only when
+  # THECORE_REAL_SAMPLES_DIR is set.
+  if ENV[REAL_SAMPLES_ENV].to_s.strip != ""
+    def test_app_generated_from_real_thecore_samples_carries_pilot_practices
+      samples_dir = real_samples_dir
+      Dir.mktmpdir do |dir|
+        app_path = File.join(dir, "sample_app")
 
-      stdout, stderr, status = spawn_rails_new(
-        app_path, chdir: dir, extra_env: { "THECORE_SAMPLES_SOURCE" => samples_dir }
-      )
-      assert status.success?, "`rails new -m app_template.rb` on #{samples_dir} failed:\n#{stdout}\n#{stderr}"
+        stdout, stderr, status = spawn_rails_new(
+          app_path, chdir: dir, extra_env: { "THECORE_SAMPLES_SOURCE" => samples_dir }
+        )
+        assert status.success?, "`rails new -m app_template.rb` on #{samples_dir} failed:\n#{stdout}\n#{stderr}"
 
-      assert_devcontainer_practices(app_path)
-      assert_system_test_practices(app_path)
-      assert_test_database_practices(app_path)
-      assert_ci_test_database_practices(app_path)
-      assert_agent_docs_practices(app_path)
-      assert_docker_build_practices(app_path)
-      assert_security_ci_practices(app_path)
-      assert_gem_floor_practices(app_path)
-      assert_github_workflow_practices(app_path)
-      assert_thecore3_runtime_practices(app_path)
+        assert_devcontainer_practices(app_path)
+        assert_system_test_practices(app_path)
+        assert_test_database_practices(app_path)
+        assert_ci_test_database_practices(app_path)
+        assert_agent_docs_practices(app_path)
+        assert_docker_build_practices(app_path)
+        assert_security_ci_practices(app_path)
+        assert_gem_floor_practices(app_path)
+        assert_github_workflow_practices(app_path)
+        assert_thecore3_runtime_practices(app_path)
+      end
     end
   end
 
   # Seam S3 (Odoo #6091): the installer chain for real, as "Create App" runs it
   # (THECORE_APP_TEMPLATE_RUN_INSTALLERS=true): a real bundle and every installer, then the
-  # generated app migrates, passes its own tests and eager-loads. Skipped unless
-  # THECORE_REAL_INSTALL=1: it needs the network, a PostgreSQL server (PG* variables) and
-  # this gem's Rails installed globally (`rails _<version>_ new`, outside this gem's bundle,
-  # so the app's own `bundle install` resolves its own Gemfile). Nothing runs with
+  # generated app migrates, passes its own tests and eager-loads. Defined only when
+  # THECORE_REAL_INSTALL=1 (opt-in, never a skip in the default suite): it needs the network,
+  # a PostgreSQL server (PG* variables) and this gem's Rails installed globally (`rails
+  # _<version>_ new`, outside this gem's bundle, so the app's own `bundle install` resolves its
+  # own Gemfile). Nothing runs with
   # DATABASE_URL, which in the devcontainer names the host app's development database.
-  def test_app_with_installers_migrates_passes_its_tests_and_eager_loads
-    skip "set THECORE_REAL_INSTALL=1 to run the real installer chain" unless ENV["THECORE_REAL_INSTALL"] == "1"
-
-    Dir.mktmpdir do |dir|
-      app_path = File.join(dir, "thecore_s3_app")
-      env = {
-        "THECORE_SAMPLES_SOURCE" => SAMPLES_FIXTURE_DIR,
-        "THECORE_APP_TEMPLATE_NON_INTERACTIVE" => "1",
-        "THECORE_APP_TEMPLATE_RUN_INSTALLERS" => "true",
-        "DATABASE_URL" => nil,
-        "RAILS_ENV" => nil,
-        "JUNIT_REPORT_DIR" => nil # this suite's own CI report, never the generated app's
-      }
-      run = lambda do |*command, chdir:, extra: {}|
-        out, status = Bundler.with_unbundled_env { Open3.capture2e(env.merge(extra), *command, chdir: chdir) }
-        assert status.success?, "`#{command.join(" ")}` failed:\n#{out}"
-        out
-      end
-
-      run.call("rails", "_#{Rails.version}_", "new", app_path, "--database=postgresql", "--skip-git", "--quiet",
-        "-m", TEMPLATE_PATH, chdir: dir)
-      assert_match(%r{^\s*require ["']devise/orm/active_record["']},
-        File.read(File.join(app_path, "config/initializers/devise.rb")),
-        "expected devise:install to write the ActiveRecord ORM hook, not this gem's generator ORM")
-
-      test_env = { "RAILS_ENV" => "test" }
-      begin
-        run.call("bin/rails", "db:create", "db:migrate", chdir: app_path, extra: test_env)
-        output = run.call("bin/rails", "test", chdir: app_path, extra: test_env)
-        # The fixture samples bring no tests of their own: what matters is a green, booting suite.
-        assert_match(/\d+ runs, \d+ assertions, 0 failures, 0 errors/, output)
-        run.call("bin/rails", "runner", "Rails.application.eager_load!", chdir: app_path, extra: test_env)
-        # The Thecore 3 runtime after a real bundle and every installer (ADR 0017 in thecore):
-        # Solid Queue and Solid Cable arrive through the Thecore ATOMs; Solid Cache, Kamal,
-        # Thruster, Sidekiq and Redis are nowhere in the lock, on disk or referenced anywhere.
-        assert_thecore3_runtime_practices(app_path)
-        locked = Bundler::LockfileParser.new(File.read(File.join(app_path, "Gemfile.lock"))).specs.map(&:name)
-        assert_empty locked & RAILS8_RUNTIME_GEMS, "expected none of #{RAILS8_RUNTIME_GEMS} in the lock"
-        assert_empty locked & NO_REDIS_RUNTIME_GEMS, "expected none of #{NO_REDIS_RUNTIME_GEMS} in the lock"
-        assert_empty locked.grep(/\Asidekiq/), "expected no Sidekiq gem in the lock"
-        assert_equal THECORE3_RUNTIME_GEMS, locked & THECORE3_RUNTIME_GEMS, "expected #{THECORE3_RUNTIME_GEMS} in the lock"
-        # thecore_background_jobs:install wrote the worker's command and the test-env switch.
-        jobs = File.join(app_path, "bin/jobs")
-        assert File.executable?(jobs), "expected an executable bin/jobs (thecore_background_jobs:install)"
-        assert_match(/SolidQueue::Cli\.start/, File.read(jobs))
-        test_rb = File.read(File.join(app_path, "config/environments/test.rb"))
-        assert_includes test_rb, REDIS_IMPORT_SWITCH, "expected the first-boot Redis import off in tests"
-        leftovers = Dir.glob("**/*", File::FNM_DOTMATCH, base: app_path).reject do |f|
-          f.start_with?("log/", "tmp/", "storage/", ".git/") || f == "Gemfile.lock" ||
-            File.directory?(File.join(app_path, f))
-        end.select do |f|
-          text = File.read(File.join(app_path, f)).scrub
-          text = text.sub(REDIS_IMPORT_SWITCH, "") if f == "config/environments/test.rb"
-          text.match?(/solid_cache|kamal|thrust|sidekiq|redis/i)
+  if ENV["THECORE_REAL_INSTALL"] == "1"
+    def test_app_with_installers_migrates_passes_its_tests_and_eager_loads
+      Dir.mktmpdir do |dir|
+        app_path = File.join(dir, "thecore_s3_app")
+        env = {
+          "THECORE_SAMPLES_SOURCE" => SAMPLES_FIXTURE_DIR,
+          "THECORE_APP_TEMPLATE_NON_INTERACTIVE" => "1",
+          "THECORE_APP_TEMPLATE_RUN_INSTALLERS" => "true",
+          "DATABASE_URL" => nil,
+          "RAILS_ENV" => nil,
+          "JUNIT_REPORT_DIR" => nil # this suite's own CI report, never the generated app's
+        }
+        run = lambda do |*command, chdir:, extra: {}|
+          out, status = Bundler.with_unbundled_env { Open3.capture2e(env.merge(extra), *command, chdir: chdir) }
+          assert status.success?, "`#{command.join(" ")}` failed:\n#{out}"
+          out
         end
-        assert_empty leftovers, "expected no file to reference Solid Cache, Kamal, Thruster, Sidekiq or Redis"
-        # Production boots on Solid Queue (set by thecore_background_jobs) and Solid Cable, one
-        # database, no REDIS_URL. The Thecore engines read their settings at boot, so it connects
-        # to this test's own throwaway test database, never another one.
-        s3_database_url = URI::Generic.build(
-          scheme: "postgres", host: ENV.fetch("PGHOST", "db"), port: ENV.fetch("PGPORT", 5432).to_i,
-          userinfo: "#{ENV.fetch("PGUSER", "postgres")}:#{ENV.fetch("PGPASSWORD", "postgres")}",
-          path: "/#{File.basename(app_path)}_test"
-        ).to_s
-        prod = run.call("bin/rails", "runner",
-          'print [ActiveJob::Base.queue_adapter_name, ActionCable.server.config.cable["adapter"], ' \
-          'ActiveRecord::Base.configurations.configs_for(env_name: "production").map(&:name)].inspect',
-          chdir: app_path, extra: { "RAILS_ENV" => "production", "SECRET_KEY_BASE_DUMMY" => "1",
-                                    "REDIS_URL" => nil, "DATABASE_URL" => s3_database_url })
-        assert_includes prod, '["solid_queue", "solid_cable", ["primary"]]'
 
-        # A page with the app's own layout renders (its stylesheet resolves in Sprockets).
-        rendered = run.call("bin/rails", "runner",
-          'print ApplicationController.render(inline: "s3-ok", layout: "application")',
-          chdir: app_path, extra: test_env)
-        assert_match(/s3-ok/, rendered)
-      ensure
-        Bundler.with_unbundled_env { Open3.capture2e(env.merge(test_env), "bin/rails", "db:drop", chdir: app_path) }
+        run.call("rails", "_#{Rails.version}_", "new", app_path, "--database=postgresql", "--skip-git", "--quiet",
+          "-m", TEMPLATE_PATH, chdir: dir)
+        assert_match(%r{^\s*require ["']devise/orm/active_record["']},
+          File.read(File.join(app_path, "config/initializers/devise.rb")),
+          "expected devise:install to write the ActiveRecord ORM hook, not this gem's generator ORM")
+
+        test_env = { "RAILS_ENV" => "test" }
+        begin
+          run.call("bin/rails", "db:create", "db:migrate", chdir: app_path, extra: test_env)
+          output = run.call("bin/rails", "test", chdir: app_path, extra: test_env)
+          # The fixture samples bring no tests of their own: what matters is a green, booting suite.
+          assert_match(/\d+ runs, \d+ assertions, 0 failures, 0 errors/, output)
+          run.call("bin/rails", "runner", "Rails.application.eager_load!", chdir: app_path, extra: test_env)
+          # The Thecore 3 runtime after a real bundle and every installer (ADR 0017 in thecore):
+          # Solid Queue and Solid Cable arrive through the Thecore ATOMs; Solid Cache, Kamal,
+          # Thruster, Sidekiq and Redis are nowhere in the lock, on disk or referenced anywhere.
+          assert_thecore3_runtime_practices(app_path)
+          locked = Bundler::LockfileParser.new(File.read(File.join(app_path, "Gemfile.lock"))).specs.map(&:name)
+          assert_empty locked & RAILS8_RUNTIME_GEMS, "expected none of #{RAILS8_RUNTIME_GEMS} in the lock"
+          assert_empty locked & NO_REDIS_RUNTIME_GEMS, "expected none of #{NO_REDIS_RUNTIME_GEMS} in the lock"
+          assert_empty locked.grep(/\Asidekiq/), "expected no Sidekiq gem in the lock"
+          assert_equal THECORE3_RUNTIME_GEMS, locked & THECORE3_RUNTIME_GEMS, "expected #{THECORE3_RUNTIME_GEMS} in the lock"
+          # thecore_background_jobs:install wrote the worker's command and the test-env switch.
+          jobs = File.join(app_path, "bin/jobs")
+          assert File.executable?(jobs), "expected an executable bin/jobs (thecore_background_jobs:install)"
+          assert_match(/SolidQueue::Cli\.start/, File.read(jobs))
+          test_rb = File.read(File.join(app_path, "config/environments/test.rb"))
+          assert_includes test_rb, REDIS_IMPORT_SWITCH, "expected the first-boot Redis import off in tests"
+          leftovers = Dir.glob("**/*", File::FNM_DOTMATCH, base: app_path).reject do |f|
+            f.start_with?("log/", "tmp/", "storage/", ".git/") || f == "Gemfile.lock" ||
+              File.directory?(File.join(app_path, f))
+          end.select do |f|
+            text = File.read(File.join(app_path, f)).scrub
+            text = text.sub(REDIS_IMPORT_SWITCH, "") if f == "config/environments/test.rb"
+            text.match?(/solid_cache|kamal|thrust|sidekiq|redis/i)
+          end
+          assert_empty leftovers, "expected no file to reference Solid Cache, Kamal, Thruster, Sidekiq or Redis"
+          # Production boots on Solid Queue (set by thecore_background_jobs) and Solid Cable, one
+          # database, no REDIS_URL. The Thecore engines read their settings at boot, so it connects
+          # to this test's own throwaway test database, never another one.
+          s3_database_url = URI::Generic.build(
+            scheme: "postgres", host: ENV.fetch("PGHOST", "db"), port: ENV.fetch("PGPORT", 5432).to_i,
+            userinfo: "#{ENV.fetch("PGUSER", "postgres")}:#{ENV.fetch("PGPASSWORD", "postgres")}",
+            path: "/#{File.basename(app_path)}_test"
+          ).to_s
+          prod = run.call("bin/rails", "runner",
+            'print [ActiveJob::Base.queue_adapter_name, ActionCable.server.config.cable["adapter"], ' \
+            'ActiveRecord::Base.configurations.configs_for(env_name: "production").map(&:name)].inspect',
+            chdir: app_path, extra: { "RAILS_ENV" => "production", "SECRET_KEY_BASE_DUMMY" => "1",
+                                      "REDIS_URL" => nil, "DATABASE_URL" => s3_database_url })
+          assert_includes prod, '["solid_queue", "solid_cable", ["primary"]]'
+
+          # A page with the app's own layout renders (its stylesheet resolves in Sprockets).
+          rendered = run.call("bin/rails", "runner",
+            'print ApplicationController.render(inline: "s3-ok", layout: "application")',
+            chdir: app_path, extra: test_env)
+          assert_match(/s3-ok/, rendered)
+        ensure
+          Bundler.with_unbundled_env { Open3.capture2e(env.merge(test_env), "bin/rails", "db:drop", chdir: app_path) }
+        end
       end
     end
   end
@@ -322,11 +327,16 @@ class AppTemplateTest < Minitest::Test
   REDIS_IMPORT_SWITCH = "  # No first-boot Redis import in tests (thecore_background_jobs).\n" \
                         "  config.thecore_background_jobs.redis_import_at_boot = false\n"
 
-  # thecore_backend_commons:install's cable.yml, from the gem this suite bundles: the template
-  # writes the same file, so the app has it even when the installer chain is declined.
+  # thecore_backend_commons:install's cable.yml: the template writes the same file, so the app has
+  # it even when the installer chain is declined. Read from that gem's release/3 on GitHub, since
+  # this suite's bundle holds only this gem (thecore ADR 0012/0014), never thecore_backend_commons.
+  THECORE_BACKEND_COMMONS_CABLE_YML_URL = "https://raw.githubusercontent.com/gabrieletassoni/" \
+    "thecore_backend_commons/release/3/lib/generators/thecore_backend_commons/install/templates/cable.yml"
+
   def thecore_backend_commons_cable_yml
-    spec = Gem.loaded_specs.fetch("thecore_backend_commons")
-    File.read(File.join(spec.full_gem_path, "lib/generators/thecore_backend_commons/install/templates/cable.yml"))
+    Net::HTTP.get_response(URI(THECORE_BACKEND_COMMONS_CABLE_YML_URL)).tap do |response|
+      assert_kind_of Net::HTTPSuccess, response, "fetching #{THECORE_BACKEND_COMMONS_CABLE_YML_URL} failed"
+    end.body
   end
 
   # A new app runs on the pilot's (mytask-imas) Thecore 3 runtime, not on Rails 8's defaults
@@ -348,12 +358,10 @@ class AppTemplateTest < Minitest::Test
     production = File.read(File.join(app_path, "config/environments/production.rb"))
     refute_match(/solid_cache_store|solid_queue/, production)
     assert_match(/^\s*# config\.cache_store = :mem_cache_store$/, production)
-    if Rails::VERSION::MAJOR >= 8
-      # Rails 8's skeleton leaves them off; `--skip-kamal` would turn them on. The installation's
-      # proxy terminates SSL. (Rails 7.2's own skeleton turns force_ssl on.)
-      assert_match(/^\s*# config\.force_ssl = true$/, production)
-      assert_match(/^\s*# config\.assume_ssl = true$/, production)
-    end
+    # Rails 8's skeleton leaves them off; `--skip-kamal` would turn them on. The installation's
+    # proxy terminates SSL.
+    assert_match(/^\s*# config\.force_ssl = true$/, production)
+    assert_match(/^\s*# config\.assume_ssl = true$/, production)
     refute_match(/plugin :solid_queue/, File.read(File.join(app_path, "config/puma.rb")))
 
     database = YAML.safe_load(ERB.new(File.read(File.join(app_path, "config/database.yml"))).result, aliases: true)
@@ -372,15 +380,12 @@ class AppTemplateTest < Minitest::Test
   # The runtime files are exactly what `rails new --skip-solid --skip-kamal --skip-thruster`
   # writes for an app of the same name, except the two SSL lines `--skip-kamal` turns on (a
   # Thecore installation terminates SSL at its proxy) and cable.yml, which is Solid Cable's
-  # (thecore_backend_commons:install's), not the Redis one `--skip-solid` writes. Rails 7.2 has
-  # no such switches.
+  # (thecore_backend_commons:install's), not the Redis one `--skip-solid` writes.
   def assert_same_as_rails_skip_switches(app_path)
-    skip "Rails #{Rails.version} has no --skip-solid/--skip-kamal" if Rails::VERSION::MAJOR < 8
-
     Dir.mktmpdir do |dir|
       reference = File.join(dir, File.basename(app_path))
       stdout, stderr, status = Open3.capture3(
-        { "BUNDLE_GEMFILE" => File.join(GEM_ROOT, "Gemfile") },
+        { "BUNDLE_GEMFILE" => Bundler.default_gemfile.to_s },
         "bundle", "exec", "rails", "new", reference, "--database=postgresql", "--skip-bundle", "--skip-git",
         "--quiet", "--skip-solid", "--skip-kamal", "--skip-thruster", chdir: dir
       )
@@ -475,12 +480,10 @@ class AppTemplateTest < Minitest::Test
 
   private
 
-  # THECORE_REAL_SAMPLES_DIR: unset/blank skips (offline default); set but not a
-  # thecore samples directory fails, so a typo never turns into a silent skip.
+  # THECORE_REAL_SAMPLES_DIR set but not a thecore samples directory fails, so a typo never
+  # turns into a silent pass (unset, the S1 test isn't defined at all).
   def real_samples_dir
-    dir = ENV[REAL_SAMPLES_ENV].to_s.strip
-    skip "#{REAL_SAMPLES_ENV} not set: point it at a thecore checkout's samples/ to run S1" if dir.empty?
-    dir = File.expand_path(dir)
+    dir = File.expand_path(ENV[REAL_SAMPLES_ENV].to_s.strip)
     assert File.file?(File.join(dir, "devcontainer", "devcontainer.json")),
       "#{REAL_SAMPLES_ENV}=#{dir} is not a thecore samples/ directory (no devcontainer/devcontainer.json)"
     dir
@@ -977,9 +980,11 @@ class AppTemplateTest < Minitest::Test
     # host backend repo, which has its own `bin/rails` a few directories up — cwd'd
     # there, that walk-up would silently exec the *host app's* bin/rails instead of
     # generating a new app. `BUNDLE_GEMFILE` (rather than cwd) is what tells
-    # Bundler which bundle's `rails` gem to resolve.
+    # Bundler which bundle's `rails` gem to resolve: the suite's own (`Bundler.default_gemfile`),
+    # which in the ATOM CI line's test job is its Gemfile.atom-ci wrapper, the one with the
+    # SimpleCov that the job's RUBYOPT starts in every child Ruby process.
     env = {
-      "BUNDLE_GEMFILE" => File.join(GEM_ROOT, "Gemfile"),
+      "BUNDLE_GEMFILE" => Bundler.default_gemfile.to_s,
       # thecore_generators#18: points the template's asset-fetch step at the local
       # fixture above instead of the real raw GitHub URL it defaults to.
       "THECORE_SAMPLES_SOURCE" => SAMPLES_FIXTURE_DIR

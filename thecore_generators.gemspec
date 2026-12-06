@@ -28,9 +28,9 @@ Gem::Specification.new do |spec|
 
   spec.required_ruby_version = ">= 3.1"
 
-  # This gem hooks Rails' generator machinery only — it does not need the
-  # full `rails` gem at runtime, just railties (Rails::Railtie,
-  # Rails::Generators). Rails 7.2 and 8.1 (dual support on release/3, ADR 0033 in
-  # mytask-imas, Odoo #6091); 8.2 is not supported yet.
-  spec.add_dependency "railties", ">= 7.2", "< 8.2"
+  # The Rails line of the ATOM CI line atom-ci/v3 (thecore ADR 0012): the only line this gem is
+  # tested on. The upper bound stays because ATOMs commit no Gemfile.lock. The generators hook only
+  # railties (Rails::Railtie, Rails::Generators), but every ATOM declares the full framework: host
+  # apps already bundle it, and the Dummy app boots it from this gemspec alone.
+  spec.add_dependency "rails", ">= 8.1", "< 8.2"
 end
