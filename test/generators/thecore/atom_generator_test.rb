@@ -247,10 +247,11 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
   # ADR 0012: a --with dependency is declared at `~> X.Y` of the version the host resolves, and the
   # Dummy app gets the host pieces Devise and CanCanCan expect. A private --gem-host publishes there.
   test "--with=thecore_backend_commons depends on the host's resolved version and its suite passes" do
-    host_lock = File.read(Bundler.default_lockfile)
-    File.write(File.join(destination_root, "Gemfile.lock"), host_lock)
-    resolved = Bundler::LockfileParser.new(host_lock).specs.find { |s| s.name == "thecore_backend_commons" }.version
-    requirement = "~> #{resolved.segments.first(2).join(".")}"
+    # The fixture host lockfile, not this suite's own: the Dummy app declares only this gem, so its
+    # bundle resolves no Thecore ATOM (thecore ADR 0012/0014). 3.16.0 is published on RubyGems, so
+    # the generated ATOM's own `bundle install` resolves it for real.
+    write_host_lockfile!
+    requirement = "~> 3.16"
 
     output = run_generator ["tcp_debugger", "--with=thecore_backend_commons",
       "--gem-host=https://gems.example.com/"] + NON_INTERACTIVE_ARGS
@@ -399,30 +400,31 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
   end
 
   # S2 on thecore's REAL samples (THECORE_REAL_SAMPLES_DIR, as in the App template's S1 test;
-  # skipped when unset, so the suite stays offline): the ATOM's CLAUDE.md describes the ATOM test
-  # standard the generated files follow.
-  test "an ATOM generated from the real thecore samples documents the ATOM test standard it follows" do
-    samples_dir = ENV["THECORE_REAL_SAMPLES_DIR"].to_s.strip
-    skip "THECORE_REAL_SAMPLES_DIR not set: point it at a thecore checkout's samples/" if samples_dir.empty?
-    ENV["THECORE_SAMPLES_SOURCE"] = samples_dir
+  # defined only when it is set, so the default suite has no skips): the ATOM's CLAUDE.md
+  # describes the ATOM test standard the generated files follow.
+  if ENV["THECORE_REAL_SAMPLES_DIR"].to_s.strip != ""
+    test "an ATOM generated from the real thecore samples documents the ATOM test standard it follows" do
+      samples_dir = ENV["THECORE_REAL_SAMPLES_DIR"].to_s.strip
+      ENV["THECORE_SAMPLES_SOURCE"] = samples_dir
 
-    run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS
-    atom = "vendor/submodules/tcp_debugger"
+      run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS
+      atom = "vendor/submodules/tcp_debugger"
 
-    claude_md = File.read(File.join(destination_root, atom, "CLAUDE.md"))
-    assert_equal File.read(File.join(samples_dir, "ATOM_CLAUDE.md")), claude_md
-    standard = markdown_section(claude_md, "## ATOM test standard")
-    ["atom-ci/v3", "gempush.yml", ".gitlab-ci.yml", "Dummy app", "`gemspec`", ".coverage-floor.yml",
-     "config/brakeman.ignore", ".bundler-audit.yml"].each do |term|
-      assert_includes standard, term, "expected \"ATOM test standard\" in the ATOM's CLAUDE.md to cover #{term}"
+      claude_md = File.read(File.join(destination_root, atom, "CLAUDE.md"))
+      assert_equal File.read(File.join(samples_dir, "ATOM_CLAUDE.md")), claude_md
+      standard = markdown_section(claude_md, "## ATOM test standard")
+      ["atom-ci/v3", "gempush.yml", ".gitlab-ci.yml", "Dummy app", "`gemspec`", ".coverage-floor.yml",
+       "config/brakeman.ignore", ".bundler-audit.yml"].each do |term|
+        assert_includes standard, term, "expected \"ATOM test standard\" in the ATOM's CLAUDE.md to cover #{term}"
+      end
+      assert_includes markdown_section(claude_md, "## Behaviour inventory"), "docs/BEHAVIOUR_INVENTORY.md"
+      assert_includes markdown_section(claude_md, "## Code conventions"), "#{LINE}/ci/rubocop.yml"
+      publishing = markdown_section(claude_md, "## Publishing")
+      ["release/3", "allowed_push_host", "publish-target: rubygems", "ATOM_CI_PUBLISH_TARGET"].each do |term|
+        assert_includes publishing, term, "expected \"Publishing\" in the ATOM's CLAUDE.md to cover #{term}"
+      end
+      assert_generated_atom_passes_line_test(atom)
     end
-    assert_includes markdown_section(claude_md, "## Behaviour inventory"), "docs/BEHAVIOUR_INVENTORY.md"
-    assert_includes markdown_section(claude_md, "## Code conventions"), "#{LINE}/ci/rubocop.yml"
-    publishing = markdown_section(claude_md, "## Publishing")
-    ["release/3", "allowed_push_host", "publish-target: rubygems", "ATOM_CI_PUBLISH_TARGET"].each do |term|
-      assert_includes publishing, term, "expected \"Publishing\" in the ATOM's CLAUDE.md to cover #{term}"
-    end
-    assert_generated_atom_passes_line_test(atom)
   end
 
   # Exercises just #fetch_claude_md directly, the same "build the generator

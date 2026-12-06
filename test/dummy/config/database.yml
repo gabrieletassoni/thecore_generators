@@ -18,7 +18,3 @@ development:
 test:
   <<: *default
   database: thecore_generators_test
-
-production:
-  <<: *default
-  database: thecore_generators_production
