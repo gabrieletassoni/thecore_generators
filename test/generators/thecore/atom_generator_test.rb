@@ -3,6 +3,7 @@ require "generators/thecore/atom/atom_generator"
 require "fileutils"
 require "tmpdir"
 require "open3"
+require "minitest/mock"
 
 class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
   tests Thecore::Generators::AtomGenerator
@@ -82,10 +83,52 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     refute_match(/--summary/, error.message)
   end
 
-  test "generates a complete ATOM end-to-end with default (included) API/Admin dependencies" do
+  LINE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3".freeze
+
+  # ADR 0012: with no --with the ATOM depends on Rails alone, is on the ATOM CI line from its first
+  # commit, and its own suite passes the way the line's test job runs it.
+  test "with no --with, generates a minimal ATOM on the ATOM CI line whose suite passes" do
     output = run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS
 
     atom = "vendor/submodules/tcp_debugger"
+
+    assert_ruby_file "#{atom}/tcp_debugger.gemspec" do |content|
+      assert_equal ['spec.add_dependency "rails", ">= 8.1", "< 8.2"'],
+        content.scan(/^\s*spec\.add(?:_runtime)?_dependency.*$/).map(&:strip),
+        "expected Rails, on the line's Rails line, to be the only dependency"
+      assert_match(/spec\.authors\s*=\s*\["Alchemic IT"\]/, content)
+      assert_match(/spec\.email\s*=\s*\["dev@alchemic\.it"\]/, content)
+      assert_match(/spec\.homepage\s*=\s*"https:\/\/github\.com\/example\/tcp_debugger"/, content)
+      assert_match(/spec\.summary\s*=\s*"TCP Debugger"/, content)
+      assert_match(/spec\.description\s*=\s*"Debugs TCP connections"/, content)
+      assert_match(/^\s*spec\.license\s*=\s*"MIT"$/, content)
+      assert_match(/spec\.metadata\["allowed_push_host"\]\s*=\s*"https:\/\/rubygems\.org"/, content)
+      assert_match(/spec\.metadata\["source_code_uri"\]\s*=\s*spec\.homepage/, content)
+      assert_match(/spec\.metadata\["changelog_uri"\]\s*=\s*"#\{spec\.homepage\}\/blob\/release\/3\/CHANGELOG\.md"/, content)
+    end
+    assert_file "#{atom}/MIT-LICENSE", /Alchemic IT/
+    assert_ruby_file "#{atom}/lib/tcp_debugger.rb" do |content|
+      assert_equal ['require "tcp_debugger/version"', 'require "tcp_debugger/engine"'],
+        content.scan(/^require .*$/), "expected no Thecore dependency to be required"
+    end
+
+    # The Gemfile: gemspec plus the Dummy app's dev/test gems, nothing else.
+    assert_file "#{atom}/Gemfile" do |content|
+      assert_equal [%(gem "pg"), %(gem "minitest", "~> 5.25"), %(gem "minitest-reporters", "~> 1.8")],
+        content.scan(/^\s*gem .*$/).map(&:strip)
+      assert_match(/^gemspec$/, content)
+      assert_match(%r{^source "https://rubygems\.org"$}, content)
+      refute_match(/^\s*source .* do$/, content)
+    end
+
+    # No Devise or CanCanCan in the bundle: no host pieces in the Dummy app, no abilities.
+    assert_no_file "#{atom}/test/dummy/app/models/ability.rb"
+    assert_no_file "#{atom}/test/dummy/config/initializers/devise.rb"
+    assert_no_file "#{atom}/test/dummy/app/channels/application_cable/connection.rb"
+    assert_no_file "#{atom}/config/initializers/abilities.rb"
+    assert_ruby_file "#{atom}/test/dummy/config/application.rb" do |content|
+      refute_match(/config\.assets/, content)
+    end
 
     # The dummy app runs on PostgreSQL, the only database Thecore targets (never SQLite).
     assert_file "#{atom}/test/dummy/config/database.yml" do |content|
@@ -95,11 +138,6 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
         assert_equal "tcp_debugger_#{env}", config[env]["database"]
       end
     end
-    assert_file "#{atom}/Gemfile" do |content|
-      refute_match(/sqlite3/, content)
-      assert_equal 1, content.scan(/^\s*gem\s+["']pg["']/).size, "pg should be declared exactly once"
-    end
-
     # The test-database rule: under the devcontainer's global DATABASE_URL (pointing at the
     # host app's development database), a test run keeps the server/credentials but always
     # uses the ATOM's own test database, so running the tests never touches development data.
@@ -108,205 +146,235 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     # A URL naming only the server (the CI samples' form) keeps its host and gains the database.
     assert_equal "postgres://postgres:postgres@db:5432/tcp_debugger_test",
       database_url_seen_by_dummy_boot(atom, "postgres://postgres:postgres@db:5432")
-    assert_file "#{atom}/test/test_helper.rb" do |content|
-      assert_operator content.index('ENV["RAILS_ENV"] = "test"'), :<,
-        content.index("require_relative \"../test/dummy/config/environment\""),
-        "the test helper must set RAILS_ENV=test before booting the dummy app"
-    end
 
-    # Only Thecore's CI: none of the workflow/dependabot files `rails plugin new` adds by itself.
+    # Only the thin callers of the ATOM CI line: push/PR, release and nightly, publish target only.
     workflows = Dir.children(File.join(destination_root, atom, ".github/workflows")) - [".keep"]
     assert_equal ["gempush.yml"], workflows
     assert_no_file "#{atom}/.github/dependabot.yml"
-    assert_file "#{atom}/.gitlab-ci.yml"
+    gempush = YAML.safe_load(File.read(File.join(destination_root, atom, ".github/workflows/gempush.yml")))
+    triggers = gempush.fetch(true, gempush["on"])
+    assert_equal({ "branches" => ["release/3"] }, triggers["pull_request"])
+    assert triggers.key?("push") && triggers["push"].nil?, "expected every push to run the line"
+    assert_equal [{ "cron" => "0 4 * * *" }], triggers["schedule"], "expected the nightly"
+    assert_equal({ "atom-ci" => {
+      "uses" => "gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3",
+      "with" => { "publish-target" => "rubygems" },
+      "secrets" => { "RUBYGEMS_AUTH_TOKEN" => "${{ secrets.RUBYGEMS_AUTH_TOKEN }}" },
+    } }, gempush["jobs"])
+    assert_equal({ "contents" => "write" }, gempush["permissions"])
+    assert_file "#{atom}/.gitlab-ci.yml" do |content|
+      assert_equal({
+        "include" => [{ "remote" => "#{LINE}/ci/versions.yml" }, { "remote" => "#{LINE}/ci/gitlab/atom-ci.yml" }],
+        "variables" => { "ATOM_CI_PUBLISH_TARGET" => "rubygems" },
+      }, YAML.safe_load(content))
+    end
+    # What the line provides is not copied into the ATOM.
+    assert_no_file "#{atom}/script/security_summary.rb"
+    assert_no_file "#{atom}/test/script/security_summary_test.rb"
+    # Ignore files only when a finding needs one.
+    assert_no_file "#{atom}/config/brakeman.ignore"
+    assert_no_file "#{atom}/.bundler-audit.yml"
 
-    # Next steps follow the pilot's "Changing an ATOM" workflow.
-    assert_includes output, "git submodule add -b release/3 <remote-url> vendor/submodules/tcp_debugger"
-    assert_includes output, 'gem "tcp_debugger", path: "vendor/submodules/tcp_debugger"'
-    assert_includes output, "bundle update tcp_debugger --conservative"
-    # The ATOM's own tests: create its test database first, then the Rails test runner.
-    assert_includes output, "bundle install && bin/rails db:create && bin/rails test"
-    refute_includes output, "rake test"
-
-    assert_file "#{atom}/lib/tcp_debugger/engine.rb"
-    assert_file "#{atom}/tcp_debugger.gemspec" do |content|
-      assert_match(/spec\.authors\s*=\s*\["Alchemic IT"\]/, content)
-      assert_match(/spec\.email\s*=\s*\["dev@alchemic\.it"\]/, content)
-      assert_match(/spec\.homepage\s*=\s*"https:\/\/github\.com\/example\/tcp_debugger"/, content)
-      assert_match(/spec\.summary\s*=\s*"TCP Debugger"/, content)
-      assert_match(/spec\.description\s*=\s*"Debugs TCP connections"/, content)
-      assert_match(/spec\.add_dependency "rails"/, content)
-      # 3.13.2: older ones raise FrozenError rendering JSON with include: on Rails 8.1.
-      assert_match(/spec\.add_dependency "model_driven_api", "~> 3\.13", ">= 3\.13\.2"/, content)
-      assert_match(/spec\.add_dependency "thecore_ui_rails_admin", "~> 3\.8"/, content)
-      assert_match(/spec\.metadata\["allowed_push_host"\]\s*=\s*"https:\/\/rubygems\.org"/, content)
-      assert_match(/spec\.metadata\["source_code_uri"\]\s*=\s*spec\.homepage/, content)
-      assert_match(/spec\.metadata\["changelog_uri"\]\s*=\s*"#\{spec\.homepage\}\/blob\/release\/3\/CHANGELOG\.md"/, content)
+    # Lint files: the line's rubocop base, and nothing from Rails' omakase setup.
+    assert_file "#{atom}/.rubocop.yml" do |content|
+      config = YAML.safe_load(content)
+      assert_equal ["#{LINE}/ci/rubocop.yml"], config["inherit_from"]
+      # The line publishes with an API key, which an MFA-required gem refuses.
+      assert_equal({ "inherit_from" => ["#{LINE}/ci/rubocop.yml"], "Gemspec/RequireMFA" => { "Enabled" => false } }, config)
+    end
+    assert_file "#{atom}/.rubocop", "--ignore-parent-exclusion\n"
+    assert_no_file "#{atom}/bin/rubocop"
+    assert_file "#{atom}/.gitignore" do |content|
+      entries = content.lines.map(&:strip)
+      ["Gemfile.lock", ".rubocop-https*", "/.atom-ci/", "Gemfile.atom-ci*", "/coverage/"].each do |entry|
+        assert_includes entries, entry
+      end
     end
 
-    assert_file "#{atom}/Gemfile" do |content|
-      assert_match(/^gem ["']pg["']/, content)
-      assert_match(/gem 'model_driven_api', '~> 3\.13', '>= 3\.13\.2'/, content)
-      assert_match(/gem 'thecore_ui_rails_admin', '~> 3\.8'/, content)
-    end
-    assert_file "#{atom}/lib/tcp_debugger.rb" do |content|
-      assert_match(/require 'model_driven_api'/, content)
-      assert_match(/require 'thecore_ui_rails_admin'/, content)
+    # The empty Behaviour inventory, with the header the behaviour-inventory skill keeps.
+    assert_file "#{atom}/docs/BEHAVIOUR_INVENTORY.md" do |content|
+      assert content.start_with?(<<~MARKDOWN), "unexpected inventory header:\n#{content}"
+        # Behaviour inventory: tcp_debugger
+
+        - **ATOM**: tcp_debugger, release line 3 (0.1.0)
+        - **Last full audit**: none
+        - **Seams**: none yet
+      MARKDOWN
+      refute_match(/^\| [A-Z]{3}-\d{3} /, content, "expected no entries yet")
     end
 
     %w[
       db/migrate app/models/concerns/api app/models/concerns/rails_admin
       config/initializers config/locales lib/root_actions lib/member_actions
       lib/collection_actions app/assets/javascripts app/assets/stylesheets
-      app/views/rails_admin/main .github/workflows
+      app/views/rails_admin/main
     ].each { |dir| assert_file "#{atom}/#{dir}/.keep" }
-
-    assert_file "#{atom}/config/initializers/after_initialize.rb", /config\.after_initialize do/
-    assert_file "#{atom}/config/initializers/add_to_db_migration.rb", /paths\['db\/migrate'\]/
-    assert_file "#{atom}/config/initializers/assets.rb", /config\.assets\.precompile/
-    assert_file "#{atom}/config/initializers/abilities.rb" do |content|
-      assert_match(/module Abilities/, content)
-      assert_match(/class TcpDebugger/, content)
-    end
-    assert_file "#{atom}/db/seeds.rb", /Seeding Data into DB from tcp_debugger/
-
-    # The host-app pieces the Thecore engines need at boot, in the dummy app.
-    assert_file "#{atom}/test/dummy/app/models/ability.rb", /class Ability\n  include CanCan::Ability/
-    assert_file "#{atom}/test/dummy/config/initializers/devise.rb", %r{require "devise/orm/active_record"}
-    # Rails 8 no longer generates app/channels/application_cable, which thecore_backend_commons
-    # extends at boot (its channels subclass ApplicationCable::Channel).
-    assert_file "#{atom}/test/dummy/app/channels/application_cable/connection.rb",
-      /module ApplicationCable\n  class Connection < ActionCable::Connection::Base/
-    assert_file "#{atom}/test/dummy/app/channels/application_cable/channel.rb",
-      /module ApplicationCable\n  class Channel < ActionCable::Channel::Base/
-    assert_file "#{atom}/Gemfile", /^gem 'minitest', '~> 5\.25'$/
-
+    assert_ruby_file "#{atom}/config/initializers/after_initialize.rb", /config\.after_initialize do/
+    assert_ruby_file "#{atom}/config/initializers/add_to_db_migration.rb", /paths\["db\/migrate"\]/
+    assert_ruby_file "#{atom}/db/seeds.rb", /Seeding Data into DB from tcp_debugger/
     assert_file "#{atom}/config/locales/en.yml" do |content|
       assert_nil YAML.safe_load(content)["en"]
     end
     assert_file "#{atom}/config/locales/it.yml"
 
-    assert_file "#{atom}/.github/workflows/gempush.yml" do |content|
-      # A version is published once: version_exists is set from its tag and gates every publish step.
-      assert_match(/echo "version_exists=true" >> "\$GITHUB_ENV"/, content)
-      assert_match(/echo "version_exists=false" >> "\$GITHUB_ENV"/, content)
-      assert_match(/if: env\.version_exists == 'false'/, content)
-    end
-    assert_github_test_gate(atom)
-    # The JUnit report the CI keeps: minitest-reporters, active only when JUNIT_REPORT_DIR is set.
-    assert_file "#{atom}/test/support/junit_report.rb", /if ENV\["JUNIT_REPORT_DIR"\]/
-    assert_file "#{atom}/test/test_helper.rb", %r{require_relative "support/junit_report"}
-    assert_file "#{atom}/Gemfile", /^gem 'minitest-reporters', '~> 1\.8'$/
-    # No --gem-host: GitHub publishes to RubyGems, with the RubyGems token.
-    publish = gempush_publish_step(atom)
-    assert_match(/^gem push \*\.gem$/, publish["run"])
-    assert_equal "${{secrets.RUBYGEMS_AUTH_TOKEN}}", publish.dig("env", "GEM_HOST_API_KEY")
-    # A rerun after a failed tag push (host Odoo #6259): the version already on RubyGems is
-    # not pushed again (RubyGems refuses it), so the tag and the release that follow still run.
-    ok, calls = run_publish_step(atom, published: true)
-    assert ok, "expected the publish step to succeed on a version already on RubyGems"
-    assert(calls.any? { |c| c.start_with?("curl ") && c.include?("https://rubygems.org/api/v2/rubygems/tcp_debugger/versions/1.0.0.json") })
-    refute(calls.any? { |c| c.start_with?("gem push") }, "expected no gem push for a version already published")
-    ok, calls = run_publish_step(atom, published: false)
-    assert ok
-    assert_includes calls, "gem push *.gem"
-    assert_file "#{atom}/.gitlab-ci.yml" do |content|
-      data = YAML.safe_load(content)
-      assert_equal "dev@alchemic.it", data["variables"]["GITLAB_EMAIL"]
-      assert_equal "Alchemic IT", data["variables"]["GITLAB_USER_NAME"]
-      assert_equal "gabrieletassoni/vscode-devcontainers-thecore:3", data["image"]
-      assert_gitlab_publish_ci(data)
-      # No private gem host: gem-compile.sh falls back to RubyGems only when the target is unset,
-      # never on an "https:///" built from an empty variable.
-      refute data["variables"].key?("GITLAB_GEM_REPO_TARGET"), "expected no gem target, so RubyGems is used"
-    end
-    %w[script/security_summary.rb test/script/security_summary_test.rb].each do |file|
-      assert_file "#{atom}/#{file}" do |content|
-        assert_equal File.read(File.join(SAMPLES_FIXTURE_DIR, file)), content
-      end
-    end
-
-    git_dir = File.join(destination_root, atom, ".git")
-    assert File.directory?(git_dir), "expected #{atom} to be git-initialized"
-    log = Dir.chdir(File.join(destination_root, atom)) { `git log --oneline` }
-    assert_equal 1, log.lines.size, "expected exactly one initial commit, got:\n#{log}"
-
-    # Publishes like the real ATOMs: the repository lives on release/3, the only branch that publishes.
-    branch = Dir.chdir(File.join(destination_root, atom)) { `git branch --show-current`.strip }
-    assert_equal "release/3", branch
-    assert_includes output, "git push -u origin release/3"
-    gempush = YAML.safe_load(File.read(File.join(destination_root, atom, ".github/workflows/gempush.yml")))
-    assert_equal({ "push" => { "branches" => ["release/3"] }, "pull_request" => { "branches" => ["release/3"] } },
-      gempush.fetch(true, gempush["on"]),
-      "expected the GitHub workflow to run on pushes and pull requests on release/3 only")
-    assert_equal "github.event_name == 'push'", gempush.dig("jobs", "publish", "if"),
-      "expected a pull request to run the tests but never publish"
-
-    assert_file "Gemfile" do |content|
-      assert_match(/gem "tcp_debugger", path: "vendor\/submodules\/tcp_debugger"/, content)
-    end
-
+    # The JUnit report the line keeps: minitest-reporters, active only when JUNIT_REPORT_DIR is set.
+    assert_ruby_file "#{atom}/test/support/junit_report.rb", /if ENV\["JUNIT_REPORT_DIR"\]/
+    assert_ruby_file "#{atom}/test/test_helper.rb", %r{require_relative "support/junit_report"}
     assert_file "#{atom}/CLAUDE.md" do |content|
       assert_equal File.read(File.join(SAMPLES_FIXTURE_DIR, "ATOM_CLAUDE.md")), content
     end
 
-    assert_generated_atom_tests_pass(atom)
+    # A local repository on release/3, the only branch that publishes, with one commit.
+    log = Dir.chdir(File.join(destination_root, atom)) { `git log --oneline` }
+    assert_equal 1, log.lines.size, "expected exactly one initial commit, got:\n#{log}"
+    branch = Dir.chdir(File.join(destination_root, atom)) { `git branch --show-current`.strip }
+    assert_equal "release/3", branch
+    tracked = Dir.chdir(File.join(destination_root, atom)) { `git ls-files`.lines(chomp: true) }
+    refute_includes tracked, "Gemfile.lock"
+    assert_includes output, "git push -u origin release/3"
+    assert_includes output, "git submodule add -b release/3 <remote-url> vendor/submodules/tcp_debugger"
+    assert_includes output, 'gem "tcp_debugger", path: "vendor/submodules/tcp_debugger"'
+    assert_includes output, "bundle update tcp_debugger --conservative"
+    # The ATOM's own tests, the way the line runs them.
+    assert_includes output, "bundle install && (cd test/dummy && bin/rails db:create) && bundle exec rake test"
+    assert_file "Gemfile", /gem "tcp_debugger", path: "vendor\/submodules\/tcp_debugger"/
+
+    assert_generated_atom_passes_line_test(atom)
+    # Without a lockfile the ATOM resolves the newest Rails its gemspec allows: 8.1, never 8.2.
+    assert_match(/^    rails \(8\.1\.\d/, File.read(File.join(destination_root, atom, "Gemfile.lock")))
   end
 
-  test "--skip-api-admin-deps omits model_driven_api/thecore_ui_rails_admin from the Gemfile, gemspec, and entry file" do
-    output = run_generator ["tcp_debugger", "--skip-api-admin-deps", "--gem-host=https://gems.example.com/"] +
-      NON_INTERACTIVE_ARGS
+  # ADR 0012: a --with dependency is declared at `~> X.Y` of the version the host resolves, and the
+  # Dummy app gets the host pieces Devise and CanCanCan expect. A private --gem-host publishes there.
+  test "--with=thecore_backend_commons depends on the host's resolved version and its suite passes" do
+    host_lock = File.read(Bundler.default_lockfile)
+    File.write(File.join(destination_root, "Gemfile.lock"), host_lock)
+    resolved = Bundler::LockfileParser.new(host_lock).specs.find { |s| s.name == "thecore_backend_commons" }.version
+    requirement = "~> #{resolved.segments.first(2).join(".")}"
+
+    output = run_generator ["tcp_debugger", "--with=thecore_backend_commons",
+      "--gem-host=https://gems.example.com/"] + NON_INTERACTIVE_ARGS
 
     atom = "vendor/submodules/tcp_debugger"
 
-    assert_file "#{atom}/Gemfile" do |content|
-      assert_match(/^gem ["']pg["']/, content)
-      refute_match(/model_driven_api/, content)
-      refute_match(/thecore_ui_rails_admin/, content)
-    end
-    assert_file "#{atom}/lib/tcp_debugger.rb" do |content|
-      refute_match(/require 'model_driven_api'/, content)
-      refute_match(/require 'thecore_ui_rails_admin'/, content)
-    end
-    assert_file "#{atom}/tcp_debugger.gemspec" do |content|
-      # Dual support (Odoo #6091): Thecore 3 hosts run Rails 7.2 or 8.1, never 8.2 yet.
-      assert_match(/spec\.add_dependency "rails", ">= 7\.2", "< 8\.2"$/, content)
-      refute_match(/model_driven_api/, content)
-      refute_match(/thecore_ui_rails_admin/, content)
+    assert_ruby_file "#{atom}/tcp_debugger.gemspec" do |content|
+      assert_equal ['spec.add_dependency "rails", ">= 8.1", "< 8.2"',
+                    %(spec.add_dependency "thecore_backend_commons", "#{requirement}")],
+        content.scan(/^\s*spec\.add(?:_runtime)?_dependency.*$/).map(&:strip)
       # --gem-host: the gem is pushed to the private server, and only there.
       assert_match(/spec\.metadata\["allowed_push_host"\]\s*=\s*"https:\/\/gems\.example\.com"$/, content)
+      # A gem on a private server is a first-party, proprietary package (thecore ADR 0015).
+      assert_match(/^\s*spec\.license\s*=\s*"LicenseRef-Bancolini-Proprietary"$/, content)
+      refute_match(/MIT-LICENSE/, content)
     end
-    assert_file "#{atom}/.gitlab-ci.yml" do |content|
-      assert_equal "https://gems.example.com/", YAML.safe_load(content).dig("variables", "GITLAB_GEM_REPO_TARGET")
+    assert_no_file "#{atom}/MIT-LICENSE"
+    assert_ruby_file "#{atom}/lib/tcp_debugger.rb", /^require "thecore_backend_commons"$/
+    # Still only gemspec plus the dev/test gems: the dependency lives in the gemspec.
+    assert_file "#{atom}/Gemfile" do |content|
+      assert_equal [%(gem "pg"), %(gem "minitest", "~> 5.25"), %(gem "minitest-reporters", "~> 1.8")],
+        content.scan(/^\s*gem .*$/).map(&:strip)
     end
+
+    # thecore_backend_commons brings Devise and CanCanCan: the host pieces the Thecore engines need.
+    assert_ruby_file "#{atom}/test/dummy/app/models/ability.rb", /class Ability\n  include CanCan::Ability/
+    assert_ruby_file "#{atom}/test/dummy/config/initializers/devise.rb", %r{require "devise/orm/active_record"}
+    # Rails 8 no longer generates app/channels/application_cable, which thecore_backend_commons
+    # extends at boot (its channels subclass ApplicationCable::Channel).
+    assert_ruby_file "#{atom}/test/dummy/app/channels/application_cable/connection.rb",
+      /module ApplicationCable\n  class Connection < ActionCable::Connection::Base/
+    assert_ruby_file "#{atom}/test/dummy/app/channels/application_cable/channel.rb",
+      /module ApplicationCable\n  class Channel < ActionCable::Channel::Base/
+    # The host's asset pipeline, which those engines configure at boot (ADR 0014 kind C).
+    assert_ruby_file "#{atom}/test/dummy/config/application.rb", /^    config\.assets = ActiveSupport::OrderedOptions\.new/
+    assert_ruby_file "#{atom}/config/initializers/abilities.rb" do |content|
+      assert_match(/module Abilities/, content)
+      assert_match(/class TcpDebugger/, content)
+    end
+
+    # The callers publish to the private server, the GitHub one with that server's key.
+    gempush = YAML.safe_load(File.read(File.join(destination_root, atom, ".github/workflows/gempush.yml")))
+    assert_equal({ "publish-target" => "https://gems.example.com/" }, gempush.dig("jobs", "atom-ci", "with"))
+    assert_equal({ "RUBYGEMS_AUTH_TOKEN" => "${{ secrets.GEMS_REPO_CREDENTIALS }}" },
+      gempush.dig("jobs", "atom-ci", "secrets"))
+    assert_equal "https://gems.example.com/",
+      YAML.safe_load(File.read(File.join(destination_root, atom, ".gitlab-ci.yml"))).dig("variables", "ATOM_CI_PUBLISH_TARGET")
     assert_includes output, 'source "https://gems.example.com/" do'
-    # The GitHub workflow publishes to the same host allowed_push_host names, never to RubyGems.
-    publish = gempush_publish_step(atom)
-    assert_match(%r{^gem push --host https://gems\.example\.com \*\.gem$}, publish["run"])
-    assert_equal "${{secrets.GEMS_REPO_CREDENTIALS}}", publish.dig("env", "GEM_HOST_API_KEY")
-    refute_match(/rubygems/i, publish.to_s)
-    # Resumable like the RubyGems one (host Odoo #6259): a version the host already has is not pushed
-    # again. The lookup authenticates with the same key, as the private host wants for reading too.
-    ok, calls = run_publish_step(atom, published: true)
-    assert ok, "expected the publish step to succeed on a version already on the host"
-    assert(calls.any? { |c| c.start_with?("gem spec --remote tcp_debugger -v 1.0.0") && c.include?("--source https://the-key@gems.example.com/") })
-    refute(calls.any? { |c| c.start_with?("gem push") }, "expected no gem push for a version already published")
-    ok, calls = run_publish_step(atom, published: false)
-    assert ok
-    assert_includes calls, "gem push --host https://gems.example.com *.gem"
 
-    # Scaffold Files/directories are still created regardless of this choice.
-    assert_file "#{atom}/config/initializers/after_initialize.rb"
-    assert_file "#{atom}/app/models/concerns/api/.keep"
+    assert_generated_atom_passes_line_test(atom)
+  end
 
-    # No CanCan/Devise in this bundle: no abilities initializer, no dummy Ability/Devise setup.
-    assert_no_file "#{atom}/config/initializers/abilities.rb"
-    assert_no_file "#{atom}/test/dummy/app/models/ability.rb"
-    assert_no_file "#{atom}/test/dummy/config/initializers/devise.rb"
+  test "--with rejects a name the host's bundle doesn't resolve, before creating anything" do
+    write_host_lockfile!
 
-    assert_generated_atom_tests_pass(atom)
-    # Without a lockfile the ATOM resolves the newest Rails its gemspec allows: 8.1, never 8.2.
-    assert_match(/^    rails \(8\.1\.\d/, File.read(File.join(destination_root, atom, "Gemfile.lock")))
+    error = assert_raises(Thor::Error) do
+      run_generator ["tcp_debugger", "--with=thecore_backend_commons,thecore_nope"] + NON_INTERACTIVE_ARGS, debug: true
+    end
+    assert_match(/thecore_nope/, error.message)
+    refute_match(/thecore_backend_commons/, error.message)
+    assert_no_directory "vendor/submodules/tcp_debugger"
+  end
+
+  test "--with needs the host's Gemfile.lock to know the resolved versions" do
+    error = assert_raises(Thor::Error) do
+      run_generator ["tcp_debugger", "--with=thecore_backend_commons"] + NON_INTERACTIVE_ARGS, debug: true
+    end
+    assert_match(/Gemfile\.lock/, error.message)
+    assert_no_directory "vendor/submodules/tcp_debugger"
+  end
+
+  # ADR 0012: the API/Admin opt-out and its hard-coded versions gave way to --with.
+  test "--skip-api-admin-deps is gone" do
+    refute_includes Thecore::Generators::AtomGenerator.class_options.keys, :skip_api_admin_deps
+  end
+
+  test "interactively asks which Thecore ATOMs it depends on, until the host resolves every name" do
+    write_host_lockfile!
+    generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
+    questions = []
+    answers = ["thecore_nope", " thecore_backend_commons , "]
+
+    chosen = nil
+    out = capture(:stdout) do
+      Thecore::Generators::TtyDetection.stub(:real_tty?, true) do
+        generator.stub(:ask, ->(question, *) { questions << question; answers.shift }) do
+          chosen = generator.collect_dependencies
+        end
+      end
+    end
+
+    assert_equal ["Thecore ATOMs this ATOM depends on (comma separated, empty for none):"] * 2, questions
+    assert_match(/thecore_nope/, out)
+    assert_equal({ "thecore_backend_commons" => "~> 3.16" }, chosen)
+  end
+
+  test "interactively, --with answers the question without a prompt" do
+    write_host_lockfile!
+    generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], { with: "thecore_backend_commons" },
+      destination_root: destination_root)
+
+    chosen = Thecore::Generators::TtyDetection.stub(:real_tty?, true) do
+      generator.stub(:ask, ->(*) { flunk "expected no prompt with --with" }) { generator.collect_dependencies }
+    end
+
+    assert_equal({ "thecore_backend_commons" => "~> 3.16" }, chosen)
+  end
+
+  test "interactively, an empty answer means no Thecore dependency" do
+    generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
+
+    chosen = Thecore::Generators::TtyDetection.stub(:real_tty?, true) do
+      generator.stub(:ask, "") { generator.collect_dependencies }
+    end
+
+    assert_equal({}, chosen)
+  end
+
+  test "without rubocop in the host's bundle, says to autocorrect the ATOM before the first push" do
+    generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
+
+    out = capture(:stdout) { Gem.stub(:loaded_specs, {}) { generator.autocorrect_lint } }
+
+    assert_match(%r{run `rubocop -A` in vendor/submodules/tcp_debugger before the first push}, out)
   end
 
   test "--gem-host accepts only a host name, not a path" do
@@ -331,44 +399,30 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
   end
 
   # S2 on thecore's REAL samples (THECORE_REAL_SAMPLES_DIR, as in the App template's S1 test;
-  # skipped when unset, so the suite stays offline): the ATOM's CLAUDE.md documents how it is
-  # tested, published and scanned, and the security summary's own test passes inside the ATOM.
-  test "an ATOM generated from the real thecore samples documents publishing and passes the summary's test" do
+  # skipped when unset, so the suite stays offline): the ATOM's CLAUDE.md describes the ATOM test
+  # standard the generated files follow.
+  test "an ATOM generated from the real thecore samples documents the ATOM test standard it follows" do
     samples_dir = ENV["THECORE_REAL_SAMPLES_DIR"].to_s.strip
     skip "THECORE_REAL_SAMPLES_DIR not set: point it at a thecore checkout's samples/" if samples_dir.empty?
     ENV["THECORE_SAMPLES_SOURCE"] = samples_dir
 
-    run_generator ["tcp_debugger", "--skip-api-admin-deps"] + NON_INTERACTIVE_ARGS
+    run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS
     atom = "vendor/submodules/tcp_debugger"
 
     claude_md = File.read(File.join(destination_root, atom, "CLAUDE.md"))
     assert_equal File.read(File.join(samples_dir, "ATOM_CLAUDE.md")), claude_md
-    commands = markdown_section(claude_md, "## Common commands")
-    create_db, run_tests = commands.index("bin/rails db:create"), commands.index("bin/rails test")
-    assert create_db && run_tests && create_db < run_tests,
-      "expected the test sequence bin/rails db:create, then bin/rails test"
-    refute_includes commands, "rake test"
+    standard = markdown_section(claude_md, "## ATOM test standard")
+    ["atom-ci/v3", "gempush.yml", ".gitlab-ci.yml", "Dummy app", "`gemspec`", ".coverage-floor.yml",
+     "config/brakeman.ignore", ".bundler-audit.yml"].each do |term|
+      assert_includes standard, term, "expected \"ATOM test standard\" in the ATOM's CLAUDE.md to cover #{term}"
+    end
+    assert_includes markdown_section(claude_md, "## Behaviour inventory"), "docs/BEHAVIOUR_INVENTORY.md"
+    assert_includes markdown_section(claude_md, "## Code conventions"), "#{LINE}/ci/rubocop.yml"
     publishing = markdown_section(claude_md, "## Publishing")
-    ["release/3", "lib/<name>/version.rb", "RubyGems", "gempush.yml", "allowed_push_host", "gem-compile.sh",
-     "GITLAB_GEM_REPO_TARGET", "--gem-host", "bundle update <name> --conservative"].each do |term|
+    ["release/3", "allowed_push_host", "publish-target: rubygems", "ATOM_CI_PUBLISH_TARGET"].each do |term|
       assert_includes publishing, term, "expected \"Publishing\" in the ATOM's CLAUDE.md to cover #{term}"
     end
-    scanning = markdown_section(claude_md, "## Security scanning")
-    ["SAST", "Secret Detection", "security-summary", "script/security_summary.rb", "allow_failure",
-     "bundler-audit"].each do |term|
-      assert_includes scanning, term, "expected \"Security scanning\" in the ATOM's CLAUDE.md to cover #{term}"
-    end
-
-    %w[script/security_summary.rb test/script/security_summary_test.rb].each do |file|
-      assert_equal File.read(File.join(samples_dir, file)), File.read(File.join(destination_root, atom, file))
-    end
-    assert_generated_atom_tests_pass(atom)
-    output, status = Bundler.with_unbundled_env do
-      Open3.capture2e({ "BUNDLE_GEMFILE" => File.join(destination_root, atom, "Gemfile"), "RAILS_ENV" => "test" },
-        "bin/rails test test/script/security_summary_test.rb", chdir: File.join(destination_root, atom))
-    end
-    assert status.success?, "expected the security summary's test to pass in the ATOM:\n#{output}"
-    assert_match(/\b3 runs, .*\b0 failures, 0 errors\b/, output, "expected the summary test's three cases to run")
+    assert_generated_atom_passes_line_test(atom)
   end
 
   # Exercises just #fetch_claude_md directly, the same "build the generator
@@ -402,34 +456,40 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     ENV["THECORE_SAMPLES_SOURCE"] = @original_samples_source
   end
 
-  # The step of the generated GitHub workflow that runs `gem push`.
-  def gempush_publish_step(atom)
-    gempush = YAML.safe_load(File.read(File.join(destination_root, atom, ".github/workflows/gempush.yml")))
-    gempush.dig("jobs", "publish", "steps").find { |step| step["run"].to_s.include?("gem push") }
-  end
-
-  # Runs the generated publish step's script as GitHub does (bash -e -o pipefail) for version 1.0.0,
-  # with stub `curl` and `gem` that answer as if the version were already on the gem host or not.
-  # Returns whether the script succeeded and the curl/gem command lines it ran.
-  def run_publish_step(atom, published:)
-    script = gempush_publish_step(atom)["run"]
-    Dir.mktmpdir do |dir|
-      bin = File.join(dir, "bin")
-      calls = File.join(dir, "calls")
-      FileUtils.mkdir_p(bin)
-      File.write(File.join(dir, "#{File.basename(atom)}.gemspec"), "")
-      write_stub(bin, "curl", %(echo "curl $*" >> #{calls.dump}\nprintf '%s' #{published ? 200 : 404}))
-      write_stub(bin, "gem", %(echo "gem $*" >> #{calls.dump}\n[ "$1" = spec ] && exit #{published ? 0 : 2}\nexit 0))
-      env = { "PATH" => "#{bin}:#{ENV.fetch("PATH")}", "HOME" => dir, "version" => "1.0.0", "GEM_HOST_API_KEY" => "the-key" }
-      _output, status = Open3.capture2e(env, "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script, chdir: dir)
-      [status.success?, File.exist?(calls) ? File.readlines(calls, chomp: true) : []]
+  # A Ruby file of the generated ATOM, read with single quotes turned into double ones: rubocop's
+  # autocorrect (the line's base prefers single quotes) decides the quoting, not the generator.
+  def assert_ruby_file(relative, expected = nil)
+    assert_file(relative) do |content|
+      normalized = content.tr("'", '"')
+      assert_match(expected, normalized) if expected
+      yield normalized if block_given?
     end
   end
 
-  def write_stub(bin, name, body)
-    path = File.join(bin, name)
-    File.write(path, "#!/bin/bash\n#{body}\n")
-    File.chmod(0o755, path)
+  # A host app's Gemfile.lock resolving thecore_backend_commons 3.16.0, which brings Devise and
+  # CanCanCan through thecore_auth_commons.
+  def write_host_lockfile!
+    File.write(File.join(destination_root, "Gemfile.lock"), <<~LOCK)
+      GEM
+        remote: https://rubygems.org/
+        specs:
+          cancancan (3.7.1)
+          devise (5.0.4)
+          thecore_auth_commons (3.10.0)
+            cancancan (~> 3.5)
+            devise (~> 5.0)
+          thecore_backend_commons (3.16.0)
+            thecore_auth_commons (~> 3.7)
+
+      PLATFORMS
+        ruby
+
+      DEPENDENCIES
+        thecore_backend_commons
+
+      BUNDLED WITH
+         2.5.22
+    LOCK
   end
 
   # Runs the generated dummy app's config/boot.rb in a clean Ruby process, as the test
@@ -450,89 +510,43 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     stdout
   end
 
-  # S2: the freshly generated ATOM passes its own test suite, untouched, on PostgreSQL. Runs
-  # what an ATOM author runs (bundle install, create the test database, `bin/rails test`) in
-  # the ATOM's own bundle, outside this gem's. The database server is whatever the dummy's
-  # database.yml/DATABASE_URL resolve to (`db` in the devcontainer and in this suite's docker
-  # run); the test-database rule keeps it on tcp_debugger_test either way.
-  def assert_generated_atom_tests_pass(atom)
+  # The freshly generated ATOM passes its own suite, untouched, on PostgreSQL, run the way the
+  # ATOM CI line's test job (ci/bin/test on atom-ci/v3) runs it: `bundle install` in the ATOM's
+  # own bundle (outside this gem's), `bin/rails db:create` in test/dummy, `rake test` from the
+  # ATOM's root. The database server is whatever the dummy's database.yml/DATABASE_URL resolve to
+  # (`db` in the devcontainer, the PG* service in CI); the test-database rule keeps it on
+  # tcp_debugger_test either way.
+  def assert_generated_atom_passes_line_test(atom)
     atom_path = File.join(destination_root, atom)
+    # The line's lint job: its rubocop base at the pinned versions (this suite's own bundle), no
+    # offence in the generated code.
+    output, status = Bundler.with_unbundled_env do
+      Open3.capture2e({ "BUNDLE_GEMFILE" => Bundler.default_gemfile.to_s }, "bundle exec rubocop --format offenses",
+        chdir: atom_path)
+    end
+    assert status.success?, "the generated ATOM isn't lint-clean on the line's rubocop base:\n#{output}"
+
     # JUNIT_REPORT_DIR removed: this suite's own CI sets it, and inherited by the ATOM it would
     # switch the ATOM's output to the JUnit reporter and empty this gem's own report directory.
-    env = { "BUNDLE_GEMFILE" => File.join(atom_path, "Gemfile"), "RAILS_ENV" => "test", "JUNIT_REPORT_DIR" => nil }
-    output = ["bundle install --quiet", "bin/rails db:create", "bin/rails test"].map do |command|
-      output, status = Bundler.with_unbundled_env do
-        Open3.capture2e(env, command, chdir: atom_path)
-      end
+    env = { "BUNDLE_GEMFILE" => File.join(atom_path, "Gemfile"), "JUNIT_REPORT_DIR" => nil }
+    steps = [["bundle install --quiet", atom_path], ["bundle exec bin/rails db:create", File.join(atom_path, "test/dummy")],
+             ["bundle exec rake test", atom_path]]
+    output = steps.map do |command, dir|
+      output, status = Bundler.with_unbundled_env { Open3.capture2e(env, command, chdir: dir) }
       assert status.success?, "`#{command}` failed in the generated ATOM:\n#{output}"
       output
     end.last
-    assert_match(/[1-9]\d* runs, \d+ assertions, 0 failures, 0 errors/, output, "the ATOM's own tests didn't run")
+    assert_match(/[1-9]\d* runs, \d+ assertions, 0 failures, 0 errors, 0 skips/, output, "the ATOM's own tests didn't run")
 
-    # As CI runs it: the same suite writes the JUnit report the release keeps.
+    # As the line runs it: the same suite writes the JUnit report the release keeps.
     junit_dir = File.join(atom_path, "tmp", "junit")
     output, status = Bundler.with_unbundled_env do
-      Open3.capture2e(env.merge("JUNIT_REPORT_DIR" => junit_dir), "bin/rails test", chdir: atom_path)
+      Open3.capture2e(env.merge("JUNIT_REPORT_DIR" => junit_dir), "bundle exec rake test", chdir: atom_path)
     end
-    assert status.success?, "`bin/rails test` with JUNIT_REPORT_DIR failed in the generated ATOM:\n#{output}"
+    assert status.success?, "`rake test` with JUNIT_REPORT_DIR failed in the generated ATOM:\n#{output}"
     reports = Dir[File.join(junit_dir, "*.xml")]
     assert_equal 1, reports.size, "expected one JUnit report in #{junit_dir}"
     assert_match(/<testsuite /, File.read(reports.first))
-  end
-
-  # GitHub (thecore_generators#26, the base ATOMs' gempush.yml): a test job on PostgreSQL 15 that
-  # keeps the JUnit report, and a publish job that runs only after it and only on a push.
-  def assert_github_test_gate(atom)
-    gempush = YAML.safe_load(File.read(File.join(destination_root, atom, ".github/workflows/gempush.yml")))
-    test = gempush.dig("jobs", "test") || flunk("expected a `test` job in gempush.yml")
-    assert_equal "postgres:15-bookworm", test.dig("services", "postgres", "image")
-    assert_equal "${{ github.workspace }}/tmp/junit", test.dig("env", "JUNIT_REPORT_DIR")
-    runs = test["steps"].map { |step| step["run"] }.compact
-    assert_includes runs, "bin/rails db:create"
-    assert_includes runs, "bin/rails test"
-    upload = test["steps"].find { |step| step["uses"].to_s.start_with?("actions/upload-artifact") }
-    assert upload, "expected the test job to keep the JUnit report as an artifact"
-    assert_equal "always()", upload["if"]
-    assert_equal "test", gempush.dig("jobs", "publish", "needs"), "expected publish to need the green test job"
-    publish_runs = gempush.dig("jobs", "publish", "steps").map { |step| step["run"].to_s }
-    push_at = publish_runs.index { |run| run.include?("gem push") }
-    tag_at = publish_runs.index { |run| run.include?("git tag") }
-    assert_operator push_at, :<, tag_at, "expected the gem pushed before the tag, so a failed push can be retried"
-  end
-
-  # The real spot ATOMs' GitLab CI (mytask): build and push only when lib/*/version.rb changes
-  # (never on a tag), plus GitLab CE's SAST and Secret Detection, whose findings the
-  # security-summary job turns into an orange job.
-  def assert_gitlab_publish_ci(data)
-    # thecore_generators#26 (mytask's .gitlab-ci.yml): test_gem on PostgreSQL 15 on every branch
-    # push, and build_gem only after it, keeping the published version's JUnit report.
-    test_gem = data.fetch("test_gem")
-    assert_equal "test", test_gem["stage"]
-    assert_equal [{ "name" => "postgres:15-bookworm", "alias" => "db" }], test_gem["services"]
-    assert_includes test_gem["script"], "bin/rails test"
-    assert_equal ["tmp/junit/*.xml"], Array(test_gem.dig("artifacts", "reports", "junit"))
-    assert_equal ["test_gem"], data.dig("build_gem", "needs")
-    assert_equal "never", data.dig("build_gem", "artifacts", "expire_in")
-
-    build = data.fetch("build_gem")
-    assert_equal ["/usr/bin/gem-compile.sh"], build["script"]
-    assert_equal [{ "if" => "$CI_COMMIT_TAG", "when" => "never" },
-      { "changes" => ["lib/*/version.rb"], "when" => "on_success" },
-      { "when" => "never" }], build["rules"], "expected build_gem to run only on a version bump"
-
-    templates = Array(data["include"]).map { |i| i["template"] }
-    assert_equal %w[Jobs/SAST.gitlab-ci.yml Jobs/Secret-Detection.gitlab-ci.yml], templates
-    assert_equal [], data.dig("semgrep-sast", "needs")
-    assert_equal [], data.dig("secret_detection", "needs")
-
-    summary = data.fetch("security-summary")
-    assert_equal "test", summary["stage"]
-    assert_includes data["stages"], "test"
-    assert summary["allow_failure"], "expected security-summary to turn orange, not red"
-    assert_equal %w[semgrep-sast secret_detection], summary["needs"].map { |n| n["job"] }
-    assert(summary["needs"].all? { |n| n["optional"] }, "expected both scanner needs to be optional")
-    assert_equal ["ruby script/security_summary.rb gl-sast-report.json gl-secret-detection-report.json"],
-      summary["script"]
   end
 
   # The body of a "## " section, up to the next "## " heading.

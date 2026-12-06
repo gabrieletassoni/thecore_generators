@@ -3,6 +3,8 @@ require "generators/thecore/tty_detection"
 require "generators/thecore/sample_fetcher"
 require "shellwords"
 require "yaml"
+require "set"
+require "bundler"
 
 module Thecore
   module Generators
@@ -31,9 +33,8 @@ module Thecore
     class AtomGenerator < Rails::Generators::NamedBase
       class_option :non_interactive, type: :boolean, default: false,
         desc: "Skip all interactive prompts; every required value must be supplied " \
-              "via --summary/--description/--author/--email/--url, and the " \
-              "API/Admin dependency choice defaults to included unless " \
-              "--skip-api-admin-deps is also passed"
+              "via --summary/--description/--author/--email/--url, and the Thecore " \
+              "dependencies come only from --with (none when it is left out)"
       class_option :summary, type: :string, default: nil,
         desc: "The ATOM's one-line summary (required with --non-interactive)"
       class_option :description, type: :string, default: nil,
@@ -44,15 +45,17 @@ module Thecore
         desc: "The ATOM author's email (required with --non-interactive)"
       class_option :url, type: :string, default: nil,
         desc: "The ATOM's homepage URL (required with --non-interactive)"
-      class_option :skip_api_admin_deps, type: :boolean, default: false,
-        desc: "Don't add model_driven_api/thecore_ui_rails_admin as dependencies " \
-              "(only consulted with --non-interactive; interactively this is its " \
-              "own yes/no prompt, default yes)"
+      class_option :with, type: :string, default: nil,
+        desc: "Thecore ATOMs this ATOM depends on, comma separated (e.g. " \
+              "--with=thecore_backend_commons,thecore_settings). Each one must be resolved by this " \
+              "host app's Gemfile.lock and is declared in the gemspec at ~> X.Y of that version " \
+              "(thecore ADR 0012). Interactively it is a prompt; empty means none"
 
       class_option :gem_host, type: :string, default: "rubygems.org",
         desc: "Where the ATOM's gem is published: rubygems.org (the default, as for the base " \
-              "thecore_* gems) or a private gem server's host name (e.g. gems.example.com). Sets the " \
-              "gemspec's allowed_push_host and the GitLab CI's push target to match"
+              "thecore_* gems, MIT) or a private gem server's host name (e.g. gems.example.com, " \
+              "LicenseRef-Bancolini-Proprietary). Sets the gemspec's allowed_push_host and the " \
+              "publish target of both CI callers to match"
 
       source_root File.expand_path("templates", __dir__)
 
@@ -67,17 +70,20 @@ module Thecore
         "url" => ->(v) { v.to_s.start_with?("http") },
       }.freeze
 
-      # This gem's own ADR 0001 floor (matching the App template's already-corrected
-      # versions) — not createATOM.js's stale "~> 3.1"/"~> 3.2".
-      # model_driven_api 3.13.2: older ones raise FrozenError rendering JSON with `include:` on
-      # Rails 8.1 (the App template's floor too).
-      MODEL_DRIVEN_API_REQUIREMENTS = ["~> 3.13", ">= 3.13.2"].freeze
-      THECORE_UI_RAILS_ADMIN_VERSION = "~> 3.8"
-      MINITEST_VERSION = "~> 5.25"
-      # Thecore 3 hosts run Rails 7.2 or 8.1 (dual support, ADR 0033 in mytask-imas, Odoo #6091).
-      # The ATOM commits no lockfile, so without the upper bound its own bundle (with
-      # --skip-api-admin-deps nothing else holds Rails back) would resolve an unsupported 8.2.
-      RAILS_REQUIREMENTS = [">= 7.2", "< 8.2"].freeze
+      # The Dummy app's dev/test gems (thecore ADR 0012), the same pins as the ATOMs on the line:
+      # Rails' test runner breaks on Minitest 6, minitest-reporters writes the CI's JUnit report.
+      DEV_TEST_GEMS = [%(gem "pg"), %(gem "minitest", "~> 5.25"), %(gem "minitest-reporters", "~> 1.8")].freeze
+      # The Rails line of the ATOM CI line atom-ci/v3 (thecore ADR 0012), the only one an ATOM is
+      # tested on. The upper bound stays because ATOMs commit no Gemfile.lock.
+      RAILS_REQUIREMENTS = [">= 8.1", "< 8.2"].freeze
+      # The ATOM CI line every generated ATOM calls (thecore ADR 0011): only its thin callers and
+      # lint files are written here, never copies of its jobs.
+      ATOM_CI_LINE = "atom-ci/v3"
+      ATOM_CI_RAW = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{ATOM_CI_LINE}".freeze
+      DEPENDENCIES_PROMPT = "Thecore ATOMs this ATOM depends on (comma separated, empty for none):"
+      # Licence policy (thecore ADR 0015): base gems on RubyGems are MIT, gems on a private
+      # (Bancolini) gem server are first-party and proprietary.
+      PROPRIETARY_LICENCE = "LicenseRef-Bancolini-Proprietary"
       GEM_HOST_PATTERN = /\A[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?\z/i
 
       # Faithful port of templates/createATOM/after_initialize.rb /
@@ -85,195 +91,21 @@ module Thecore
       # no per-ATOM interpolation, so these are plain constants rather than .tt files.
       AFTER_INITIALIZE_CONTENT = <<~RUBY
         Rails.application.configure do
-            config.after_initialize do
-                # For example, it can be used to load a root action defined in lib, for example:
-                # require 'root_actions/tcp_debug'
-            end
+          config.after_initialize do
+            # For example, it can be used to load a root action defined in lib, for example:
+            # require "root_actions/tcp_debug"
+          end
         end
       RUBY
 
       ASSETS_CONTENT = <<~RUBY
         # PLEASE, uncomment if needed.
-        # For Example: in the case there's a root action called tcp_debug, add the following lines to include css and javascripts for auto loading:
-        # Rails.application.config.assets.precompile += %w(
+        # For example, for a root action called tcp_debug, these lines precompile its CSS and JavaScript:
+        # Rails.application.config.assets.precompile += %w[
         #   main_tcp_debug.js
         #   main_tcp_debug.css
-        # )
+        # ]
       RUBY
-
-      # The base ATOMs' gempush.yml (thecore_generators#26, Odoo #6088 in mytask-imas): every push
-      # and pull request on release/3 runs the test suite on PostgreSQL 15 (never SQLite), and a
-      # push publishes only after it is green (`needs: test`). The publish job pushes the gem
-      # first and tags it after, so a failed push leaves no tag and re-running the workflow
-      # retries it; `version_exists` (from the version's tag) skips a version already published.
-      # A push that worked before a failed tag push is not repeated on the rerun (the gem
-      # host refuses the same version twice): the publish step skips a version the host already
-      # has, and the tag and the release follow (Odoo #6259 in mytask-imas).
-      # The JUnit report of the green run is attached to the version's GitHub release, the
-      # published version's test evidence. The publish step itself (#gempush_yml) depends on
-      # --gem-host. Started from createATOM.js's addCICDFiles, whose two bugs (an unmatched `)`
-      # in the version awk, `version_exists` never set) thecore_generators#20 fixed.
-      GEMPUSH_TEST_AND_CHECK = <<~YAML
-        name: Test and publish
-
-        on:
-          push:
-            branches: [ release/3 ]
-          pull_request:
-            branches: [ release/3 ]
-
-        jobs:
-          test:
-            name: Test suite
-            runs-on: ubuntu-latest
-
-            services:
-              postgres:
-                image: postgres:15-bookworm
-                env:
-                  POSTGRES_PASSWORD: postgres
-                ports:
-                  - 5432:5432
-                options: >-
-                  --health-cmd pg_isready
-                  --health-interval 5s
-                  --health-timeout 5s
-                  --health-retries 10
-
-            # test/dummy/config/database.yml reads PGHOST/PGPORT/PGUSER/PGPASSWORD.
-            env:
-              PGHOST: localhost
-              PGPORT: 5432
-              PGUSER: postgres
-              PGPASSWORD: postgres
-              RAILS_ENV: test
-              CI: true
-              JUNIT_REPORT_DIR: ${{ github.workspace }}/tmp/junit
-
-            steps:
-              - uses: actions/checkout@v4
-              - uses: ruby/setup-ruby@v1
-                with:
-                  ruby-version: '3.3'
-                  bundler-cache: true
-              - name: Create the test database
-                run: bin/rails db:create
-              - name: Run the test suite
-                run: bin/rails test
-              - name: Keep the JUnit report
-                if: always()
-                uses: actions/upload-artifact@v4
-                with:
-                  name: junit
-                  path: tmp/junit/
-                  if-no-files-found: error
-
-          publish:
-            name: Publish + Tag
-            needs: test
-            if: github.event_name == 'push'
-            runs-on: ubuntu-latest
-            permissions:
-              contents: write # push the version tag and create its release
-            steps:
-              - uses: actions/checkout@v4
-                with:
-                  fetch-depth: 0
-              - name: Check if version already exists
-                run: |
-                  version=$(grep -oP 'VERSION = "\\K[^"]+' lib/*/version.rb)
-                  echo "version=$version" >> "$GITHUB_ENV"
-                  if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
-                    echo "version_exists=true" >> "$GITHUB_ENV"
-                  else
-                    echo "version_exists=false" >> "$GITHUB_ENV"
-                  fi
-              - uses: ruby/setup-ruby@v1
-                if: env.version_exists == 'false'
-                with:
-                  ruby-version: '3.3'
-              - name: Get the JUnit report
-                if: env.version_exists == 'false'
-                uses: actions/download-artifact@v4
-                with:
-                  name: junit
-                  path: junit
-      YAML
-
-      GEMPUSH_TAG_AND_RELEASE = <<~YAML
-        - name: Set git tag
-          if: env.version_exists == 'false'
-          run: |
-            git config --local user.email "noreply@alchemic.it"
-            git config --local user.name "AlchemicIT"
-            git tag -a "$version" -m "Version $version"
-            git push origin "refs/tags/$version"
-        - name: Create the release with the JUnit report
-          if: env.version_exists == 'false'
-          env:
-            GH_TOKEN: ${{ github.token }}
-          run: |
-            gem_name=$(basename *.gemspec .gemspec)
-            for f in junit/*.xml; do mv "$f" "junit/$gem_name-$version-$(basename "$f")"; done
-            gh release create "$version" --verify-tag --title "$version" \\
-              --notes "Test suite green on PostgreSQL 15 (Ruby 3.3). JUnit report attached." junit/*.xml
-      YAML
-
-      GEMPUSH_RUBYGEMS_STEP = <<~YAML
-              - name: Publish to RubyGems
-                if: env.version_exists == 'false'
-                env:
-                  GEM_HOST_API_KEY: ${{secrets.RUBYGEMS_AUTH_TOKEN}}
-                run: |
-                  # A rerun after a failed tag push: RubyGems refuses the same version
-                  # twice, so a version it already has is not pushed again and the tag and the
-                  # release follow.
-                  gem_name=$(basename *.gemspec .gemspec)
-                  published=$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' \\
-                    "https://rubygems.org/api/v2/rubygems/$gem_name/versions/$version.json") || true
-                  if [ "$published" = "200" ]; then
-                    echo "$gem_name $version is already on RubyGems: not pushing it again"
-                    exit 0
-                  fi
-                  mkdir -p $HOME/.gem
-                  touch $HOME/.gem/credentials
-                  chmod 0600 $HOME/.gem/credentials
-                  printf -- "---\\n:rubygems_api_key: ${GEM_HOST_API_KEY}\\n" > $HOME/.gem/credentials
-                  gem build *.gemspec
-                  gem push *.gem
-      YAML
-
-      # --gem-host other than RubyGems: the gemspec's allowed_push_host names that host, so
-      # pushing to RubyGems would be rejected. `gem push --host` reads the key from
-      # GEM_HOST_API_KEY, here the GEMS_REPO_CREDENTIALS repository secret (the same name as
-      # the GitLab CI variable).
-      GEMPUSH_PRIVATE_HOST_STEP = <<~YAML
-              # Needs the GEMS_REPO_CREDENTIALS repository secret: the API key of %<url>s.
-              - name: Publish to %<host>s
-                if: env.version_exists == 'false'
-                env:
-                  GEM_HOST_API_KEY: ${{secrets.GEMS_REPO_CREDENTIALS}}
-                run: |
-                  # A rerun after a failed tag push: a version the host already has is not
-                  # pushed again, and the tag and the release follow. The host wants the key for
-                  # reading too; if the key can't read, the lookup fails and the push runs.
-                  gem_name=$(basename *.gemspec .gemspec)
-                  if gem spec --remote "$gem_name" -v "$version" --clear-sources \\
-                      --source "https://${GEM_HOST_API_KEY}@%<host>s/" >/dev/null 2>&1; then
-                    echo "$gem_name $version is already on %<host>s: not pushing it again"
-                    exit 0
-                  fi
-                  gem build *.gemspec
-                  gem push --host %<url>s *.gem
-      YAML
-
-      GITLAB_CI_HEADER = <<~YAML
-        # Test: test_gem runs the suite on PostgreSQL 15 on every branch push, with a JUnit report.
-        # Publish: build_gem builds and pushes the gem only when lib/*/version.rb changes and only
-        # after a green test_gem (see CLAUDE.md). Security: SAST and Secret Detection report only; security-summary lists their
-        # findings and turns orange when there are any. CVEs in the dependencies are checked by the
-        # host app's bundler-audit, since this gem commits no Gemfile.lock.
-      YAML
 
       # Same file as the base ATOMs' test/support/junit_report.rb (Odoo #6088 in mytask-imas).
       JUNIT_REPORT_CONTENT = <<~RUBY
@@ -287,7 +119,52 @@ module Thecore
           ])
         end
       RUBY
-      MINITEST_REPORTERS_VERSION = "~> 1.8"
+
+      # The ATOM CI line's test job runs `rake test` from the ATOM's root; Rails' plugin Rakefile
+      # only exposes the Dummy app's own `app:test`.
+      RAKEFILE_CONTENT = <<~RUBY
+        require "bundler/setup"
+
+        APP_RAKEFILE = File.expand_path("test/dummy/Rakefile", __dir__)
+        load "rails/tasks/engine.rake"
+
+        require "bundler/gem_tasks"
+        require "rake/testtask"
+
+        # The ATOM CI line (thecore atom-ci/v3) runs the suite with `rake test` from this directory.
+        Rake::TestTask.new(:test) do |t|
+          t.libs << "test"
+          t.pattern = "test/**/*_test.rb"
+          t.verbose = false
+        end
+
+        task default: :test
+      RUBY
+
+      # Gemfile.lock stays untracked (the nightly resolves fresh dependencies); the rest is what
+      # rubocop, the Dummy app and the ATOM CI line's scripts write when run locally.
+      GITIGNORE_CONTENT = <<~GITIGNORE
+        # ATOMs commit no Gemfile.lock: the ATOM CI line's nightly resolves fresh dependencies.
+        Gemfile.lock
+        # rubocop: downloaded cache of the ATOM CI line base
+        .rubocop-https*
+        # ATOM CI line, when its scripts run locally: line checkout, SimpleCov Gemfile, reports
+        /.atom-ci/
+        Gemfile.atom-ci*
+        /sbom/
+        /licences/
+        /coverage/
+        # Build and Dummy app runtime files
+        /.bundle/
+        /pkg/
+        *.gem
+        /tmp/
+        /log/*.log
+        /test/dummy/db/*.sqlite3
+        /test/dummy/log/*.log
+        /test/dummy/storage/
+        /test/dummy/tmp/
+      GITIGNORE
 
       DUMMY_ABILITY_CONTENT = <<~RUBY
         # The host app's Ability, which the Thecore engines reference. Permissions come from
@@ -305,6 +182,18 @@ module Thecore
           require "devise/orm/active_record"
           config.stretches = Rails.env.test? ? 1 : 12
         end
+      RUBY
+
+      # Host contract (thecore ADR 0014 kind C): thecore_backend_commons and mission_control-jobs
+      # (through thecore_background_jobs) configure the host app's asset pipeline at boot
+      # (`config.assets.prefix`, `.paths`, `.precompile`), which a host app gets from Propshaft.
+      # The Dummy app serves no assets and its Gemfile holds no asset gem (ADR 0012), so a plain
+      # options object takes those settings; without it boot fails with `undefined method assets`.
+      DUMMY_ASSETS_CONTENT = <<-RUBY
+
+    # Host contract (thecore ADR 0014 kind C): the Thecore engines configure the host app's asset
+    # pipeline (Propshaft in a host app). The Dummy app serves no assets: a stand-in takes the settings.
+    config.assets = ActiveSupport::OrderedOptions.new.merge!(paths: [], precompile: [])
       RUBY
 
       # Rails 8 stopped generating app/channels/application_cable (7.2 still did), but
@@ -337,7 +226,6 @@ module Thecore
         app/assets/javascripts
         app/assets/stylesheets
         app/views/rails_admin/main
-        .github/workflows
       ].freeze
 
       # Gem-name convention (matches real examples in this very ecosystem, including
@@ -408,15 +296,22 @@ module Thecore
         @url = required_field("url", "the url of the ATOM")
       end
 
-      def collect_api_admin_deps_choice
-        @include_api_admin_deps =
-          if effectively_non_interactive?
-            !options[:skip_api_admin_deps]
+      # The Thecore ATOMs this ATOM depends on (thecore ADR 0012): opt-in, from --with (which skips
+      # the prompt) or, when interactive, from the prompt (asked again until every name resolves). Each one must be
+      # resolved by the host app's Gemfile.lock, whose version gives the gemspec's `~> X.Y`. Runs
+      # before `rails plugin new`, so a wrong name creates nothing. Returns { name => requirement }.
+      def collect_dependencies
+        @dependencies =
+          if effectively_non_interactive? || !options[:with].nil?
+            resolve_dependencies(options[:with]) { |message| raise Thor::Error, message }
           else
-            ask(
-              "Include model_driven_api/thecore_ui_rails_admin as dependencies?",
-              default: "yes", limited_to: %w[yes no]
-            ) == "yes"
+            loop do
+              chosen = resolve_dependencies(ask(DEPENDENCIES_PROMPT)) do |message|
+                say_status :error, message, :red
+                nil
+              end
+              break chosen if chosen
+            end
           end
       end
 
@@ -478,14 +373,16 @@ module Thecore
         RUBY
       end
 
-      # The host-app pieces the Thecore engines expect, which a `rails plugin new` dummy lacks:
-      # an `Ability` class (the App template writes the pilot's empty one), Devise's ORM hook
+      # The host-app pieces the Thecore engines expect, which a `rails plugin new` dummy lacks,
+      # written only when the chosen dependencies bring Devise or CanCanCan (thecore ADR 0012): an
+      # `Ability` class (the App template writes the pilot's empty one), Devise's ORM hook
       # (`devise:install`), without which thecore_auth_commons' `User` hits `undefined method
-      # devise` at boot, and ApplicationCable's base classes, which Rails 8 no longer generates
-      # (`skip: true` keeps the ones a Rails 7.2 dummy already has). Same files as the pilot ATOM's (mytask) dummy. Only with the API/Admin
-      # dependencies: without them neither CanCan nor Devise is in the bundle.
+      # devise` at boot, ApplicationCable's base classes, which Rails 8 no longer generates
+      # while thecore_backend_commons includes its cable authentication into them at boot, and a
+      # stand-in for the host's asset pipeline (DUMMY_ASSETS_CONTENT). Same files as the pilot
+      # ATOM's (mytask) dummy.
       def configure_dummy_host_app
-        return unless @include_api_admin_deps
+        return unless needs_dummy_host_pieces?
 
         create_file File.join(atom_root, "test/dummy/app/models/ability.rb"), DUMMY_ABILITY_CONTENT
         create_file File.join(atom_root, "test/dummy/config/initializers/devise.rb"), DUMMY_DEVISE_CONTENT
@@ -493,6 +390,8 @@ module Thecore
           DUMMY_CABLE_CONNECTION_CONTENT, skip: true
         create_file File.join(atom_root, "test/dummy/app/channels/application_cable/channel.rb"),
           DUMMY_CABLE_CHANNEL_CONTENT, skip: true
+        inject_into_file File.join(atom_root, "test/dummy/config/application.rb"), DUMMY_ASSETS_CONTENT,
+          after: /^\s*config\.load_defaults .*\n/
       end
 
       # #create_file already `mkdir_p`s its own parent directory, so a separate
@@ -506,12 +405,11 @@ module Thecore
       def create_scaffold_files
         create_file File.join(atom_root, "config/initializers/after_initialize.rb"), AFTER_INITIALIZE_CONTENT
         create_file File.join(atom_root, "config/initializers/add_to_db_migration.rb"),
-          "Rails.application.config.paths['db/migrate'] << File.expand_path(\"../../db/migrate\", __dir__)\n"
+          "Rails.application.config.paths[\"db/migrate\"] << File.expand_path(\"../../db/migrate\", __dir__)\n"
         create_file File.join(atom_root, "config/initializers/assets.rb"), ASSETS_CONTENT
-        # CanCan comes with the API/Admin dependencies (model_driven_api -> thecore_auth_commons ->
-        # cancancan): without them `include CanCan::Ability` raises NameError at boot, and an ATOM
-        # outside the auth stack has no abilities to declare.
-        template "abilities.rb.tt", File.join(atom_root, "config/initializers/abilities.rb") if @include_api_admin_deps
+        # Only when a chosen dependency brings CanCanCan: without it `include CanCan::Ability`
+        # raises NameError at boot, and an ATOM outside the auth stack has no abilities to declare.
+        template "abilities.rb.tt", File.join(atom_root, "config/initializers/abilities.rb") if brings?("cancancan")
         template "seeds.rb.tt", File.join(atom_root, "db/seeds.rb")
       end
 
@@ -526,20 +424,67 @@ module Thecore
         create_file File.join(atom_root, "config/locales/it.yml"), "it:\n"
       end
 
-      # The real ATOMs' publish CI. GitHub (base gems): gempush.yml publishes from release/3 only,
-      # to RubyGems, or with --gem-host to that host (#gempush_yml). GitLab (spot gems, mytask's .gitlab-ci.yml): build_gem runs
-      # gem-compile.sh only when lib/*/version.rb changes, never on a tag. gem-compile.sh pushes
-      # to GITLAB_GEM_REPO_TARGET, or to RubyGems when it's unset, so the variable is written only
-      # for a private gem host: an "https://${GEM_HOST}/" with an empty variable would be
-      # "https:///", which is set. SAST and Secret Detection report only; on GitLab CE they stay
-      # green whatever they find, so security-summary runs script/security_summary.rb (fetched
-      # from thecore's samples by #fetch_security_summary) on their reports.
-      def create_ci_files
-        create_file File.join(atom_root, ".github/workflows/gempush.yml"), gempush_yml
-        create_file File.join(atom_root, ".gitlab-ci.yml"), GITLAB_CI_HEADER + gitlab_ci.to_yaml.delete_prefix("---\n")
+      # What `rails plugin new` writes for a CI and a style the ATOM CI line replaces: Rails'
+      # omakase rubocop (its .rubocop.yml and bin/rubocop, whose gem the Gemfile no longer has),
+      # the Dummy app's `bin/ci` and config/ci.rb, and its Propshaft settings (Propshaft left the
+      # Gemfile with every other gem Rails adds there).
+      def remove_rails_ci_and_style
+        %w[.rubocop.yml bin/rubocop test/dummy/bin/ci test/dummy/config/ci.rb
+           test/dummy/config/initializers/assets.rb].each do |file|
+          remove_file File.join(atom_root, file)
+        end
+        gsub_file File.join(atom_root, "test/dummy/config/environments/development.rb"),
+          /\n  # Suppress logger output for asset requests\.\n  config\.assets\.quiet = true\n/, ""
       end
 
-      # The JUnit report both CIs keep, loaded by the test helper right after the dummy app boots.
+      # Only the thin callers of the ATOM CI line (thecore ADR 0011/0012): lint, Dummy app tests,
+      # gem SBOM, security and licence gate at push/PR, release and nightly all live on the line.
+      # The only input is the publish target (--gem-host). The GitHub nightly is the caller's
+      # schedule; the GitLab one is a pipeline schedule the Nightly watcher creates (ADR 0018).
+      def create_ci_files
+        create_file File.join(atom_root, ".github/workflows/gempush.yml"), gempush_yml
+        create_file File.join(atom_root, ".gitlab-ci.yml"), gitlab_ci_yml
+      end
+
+      # The line's rubocop base, inherited by URL; `--ignore-parent-exclusion` keeps the base's
+      # Exclude list working inside a host app's vendor/submodules; rubocop's download of the base
+      # and the files the line's scripts write locally stay out of git, and so does Gemfile.lock
+      # (the nightly resolves fresh dependencies). No brakeman or bundler-audit ignore file: one is
+      # added only when a finding is accepted rather than fixed.
+      def create_lint_files
+        create_file File.join(atom_root, ".rubocop.yml"), <<~YAML
+          # Lint base: the ATOM CI line's shared rubocop config (thecore ADR 0011). New code may not add
+          # offences; CI lints with the rubocop versions the line pins in ci/versions.yml.
+          inherit_from:
+            - #{ATOM_CI_RAW}/ci/rubocop.yml
+
+          # The line publishes with an API key (RUBYGEMS_AUTH_TOKEN or the gem server's key), which a gem
+          # requiring MFA would refuse without a one-time password.
+          Gemspec/RequireMFA:
+            Enabled: false
+        YAML
+        create_file File.join(atom_root, ".rubocop"), "--ignore-parent-exclusion\n"
+        create_file File.join(atom_root, ".gitignore"), GITIGNORE_CONTENT
+      end
+
+      # The empty Behaviour inventory with its header (thecore ADR 0013), which the
+      # behaviour-inventory skill (thecore-skills plugin) fills seam by seam.
+      def create_behaviour_inventory
+        create_file File.join(atom_root, "docs/BEHAVIOUR_INVENTORY.md"), <<~MARKDOWN
+          # Behaviour inventory: #{file_name}
+
+          - **ATOM**: #{file_name}, release line 3 (#{atom_version})
+          - **Last full audit**: none
+          - **Seams**: none yet
+
+          The functional description of this ATOM and its test backlog (thecore ADR 0013). Entries are
+          drafted and confirmed seam by seam with the `behaviour-inventory` skill (thecore-skills plugin);
+          only `confirmed` entries drive `/tdd`, and test names start with the entry id. Inventory, tests
+          and code change in the same commit.
+        MARKDOWN
+      end
+
+      # The JUnit report the line keeps, loaded by the test helper right after the dummy app boots.
       def create_junit_report
         create_file File.join(atom_root, "test/support/junit_report.rb"), JUNIT_REPORT_CONTENT
         inject_into_file File.join(atom_root, "test/test_helper.rb"),
@@ -547,76 +492,106 @@ module Thecore
           after: %r{^require "rails/test_help"\n}
       end
 
-      def fetch_security_summary
-        %w[script/security_summary.rb test/script/security_summary_test.rb].each do |file|
-          Thecore::Generators::SampleFetcher.fetch_thecore_sample(
-            self, file, File.join(atom_root, file), label: "the thecore:atom generator"
-          )
-        end
+      # The line's test job runs `rake test` from the ATOM's root (atom-ci/v3, ci/bin/test), and a
+      # plugin's Rakefile only has the Dummy app's tasks (`app:test`).
+      def setup_rakefile
+        create_file File.join(atom_root, "Rakefile"), RAKEFILE_CONTENT, force: true
       end
 
+      # The Gemfile holds `gemspec` plus the Dummy app's dev/test gems only (thecore ADR 0012):
+      # every runtime dependency lives in the gemspec. The one addition is a `source ... do` block
+      # for a dependency published on a private gem server, so that the ATOM's own bundle (which
+      # has no other source for it) resolves it.
       def setup_gemfile
-        # `rails plugin new --database=postgresql` already declares pg; add it only if a
-        # future Rails template stops doing so (Bundler rejects a gem declared twice).
-        gemfile_path = File.join(atom_root, "Gemfile")
-        has_pg = File.read(File.join(destination_root, gemfile_path)).match?(/^\s*gem\s+["']pg["']/)
-        gemfile_addition = +"\n"
-        gemfile_addition << "gem 'pg'\n" unless has_pg
-        # Same pin as this gem's own Gemfile: Rails 7.2's test runner breaks on Minitest 6
-        # ("wrong number of arguments"). Recent 7.2 releases cap it themselves, but nothing else
-        # in the ATOM's lockfile-less bundle does (the --skip-api-admin-deps variant even floats
-        # to the newest Rails, where 5.x works too: checked on Rails 8.1).
-        gemfile_addition << "gem 'minitest', '#{MINITEST_VERSION}'\n"
-        # The CI's JUnit report (test/support/junit_report.rb).
-        gemfile_addition << "gem 'minitest-reporters', '#{MINITEST_REPORTERS_VERSION}'\n"
-        gemfile_addition << "gem 'model_driven_api', #{MODEL_DRIVEN_API_REQUIREMENTS.map { |r| "'#{r}'" }.join(", ")}\n" \
-          "gem 'thecore_ui_rails_admin', '#{THECORE_UI_RAILS_ADMIN_VERSION}'\n" if @include_api_admin_deps
-        append_to_file gemfile_path, gemfile_addition
+        content = +<<~RUBY
+          source "https://rubygems.org"
 
-        return unless @include_api_admin_deps
+          # Every runtime dependency, Rails included, lives in #{file_name}.gemspec (thecore ADR 0012):
+          # the Dummy app (test/dummy) declares only this ATOM, so a missing one fails as a gemspec bug.
+          gemspec
 
-        append_to_file File.join(atom_root, "lib", "#{file_name}.rb"),
-          "\nrequire 'model_driven_api'\nrequire 'thecore_ui_rails_admin'\n"
+          # Dev/test only. The suite runs on PostgreSQL, never SQLite.
+          #{DEV_TEST_GEMS[0]}
+          # Rails' test runner breaks on minitest 6.
+          #{DEV_TEST_GEMS[1]}
+          # JUnit XML report in CI (test/support/junit_report.rb, only when JUNIT_REPORT_DIR is set).
+          #{DEV_TEST_GEMS[2]}
+        RUBY
+        private_sources.each do |remote, names|
+          content << "\n# Published on #{remote}, not RubyGems: the gemspec's requirement applies.\n"
+          content << "source #{remote.inspect} do\n"
+          names.each { |name| content << "  gem #{name.inspect}\n" }
+          content << "end\n"
+        end
+        create_file File.join(atom_root, "Gemfile"), content, force: true
+
+        return if @dependencies.empty?
+
+        prepend_to_file File.join(atom_root, "lib", "#{file_name}.rb"),
+          @dependencies.keys.map { |name| "require #{name.inspect}\n" }.join
       end
 
-      # One read, one write, one pass of in-memory substitutions - not createATOM.js's
-      # own blind "rewrite every line, branching on substring" approach (the current
-      # `rails plugin new --full` gemspec template, verified directly against a real
-      # generation rather than assumed from the JS original, has moved on
-      # significantly: new `homepage_uri`/`license` lines, different summary/
-      # description wording - a full-file line-by-line port would silently stop
-      # matching several of these fields), and not 8 separate #gsub_file calls
-      # either (each its own full read-modify-write cycle against the same small
-      # file - wasted I/O for no benefit). One deliberate correctness fix over the
-      # original along the way: the JS's `.add_dependency` branch *replaces* the
-      # whole line, which happens to be `spec.add_dependency "rails", ...` in
-      # current Rails - silently dropping the gem's own Rails dependency entirely.
-      # This appends the two Thecore dependencies right after that line instead of
-      # replacing it.
+      # One read, one write, one pass of in-memory substitutions over Rails' gemspec template.
+      # Dependencies (thecore ADR 0012): Rails on the line's Rails line, plus each --with ATOM at
+      # `~> X.Y` of the version the host resolves. Licence (ADR 0015): MIT on RubyGems, with the
+      # author in MIT-LICENSE; on a private gem server a first-party proprietary package, without it.
       def setup_gemspec
         gemspec_path = File.join(atom_root, "#{file_name}.gemspec")
         content = File.read(File.join(destination_root, gemspec_path))
 
-        content = content.sub(/^(\s*spec\.add_dependency\s+["']rails["'].*)$/) do
-          next Regexp.last_match(1) unless @include_api_admin_deps
-
-          "#{Regexp.last_match(1)}\n  spec.add_dependency \"model_driven_api\", #{MODEL_DRIVEN_API_REQUIREMENTS.map(&:inspect).join(", ")}\n" \
-            "  spec.add_dependency \"thecore_ui_rails_admin\", \"#{THECORE_UI_RAILS_ADMIN_VERSION}\""
-        end
+        dependencies = [
+          "  # The Rails line of the ATOM CI line #{ATOM_CI_LINE} (thecore ADR 0012), the only one this gem is",
+          "  # tested on. The upper bound stays because ATOMs commit no Gemfile.lock.",
+          "  spec.add_dependency \"rails\", #{RAILS_REQUIREMENTS.map(&:inspect).join(", ")}",
+        ]
+        dependencies += @dependencies.map { |name, requirement| "  spec.add_dependency #{name.inspect}, #{requirement.inspect}" }
+        content = content.sub(/^\s*spec\.add_dependency\s+["']rails["'].*$/) { dependencies.join("\n") }
+        # The Ruby of the ATOM CI line (ci/versions.yml).
+        content = content.sub(/^(\s*spec\.license\s*=.*)$/) { "#{Regexp.last_match(1)}\n  spec.required_ruby_version = \">= 3.3\"" }
         content = content.sub(/^\s*spec\.authors\s*=.*$/, "  spec.authors     = [#{@author.to_s.inspect}]")
         content = content.sub(/^\s*spec\.email\s*=.*$/, "  spec.email       = [#{@email.to_s.inspect}]")
         content = content.sub(/^\s*spec\.homepage\s*=.*$/, "  spec.homepage    = #{@url.to_s.inspect}")
         content = content.sub(/^\s*spec\.summary\s*=.*$/, "  spec.summary     = #{@summary.to_s.inspect}")
         content = content.sub(/^\s*spec\.description\s*=.*$/, "  spec.description = #{@description.to_s.inspect}")
-        content = content.sub(/^(\s*spec\.add_dependency\s+["']rails["']).*$/) { "#{Regexp.last_match(1)}, #{RAILS_REQUIREMENTS.map(&:inspect).join(", ")}" }
+        content = content.sub(/^\s*spec\.license\s*=.*$/, "  spec.license     = #{licence.inspect}")
         content = content.sub(/^\s*spec\.metadata\["allowed_push_host"\]\s*=.*$/,
           "  spec.metadata[\"allowed_push_host\"] = \"https://#{gem_host}\"")
         content = content.sub(/^\s*spec\.metadata\["source_code_uri"\]\s*=.*$/,
           '  spec.metadata["source_code_uri"] = spec.homepage')
         content = content.sub(/^\s*spec\.metadata\["changelog_uri"\]\s*=.*$/,
           '  spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/release/3/CHANGELOG.md"')
+        content = content.sub(/, "MIT-LICENSE"/, "") unless rubygems_host?
 
         create_file gemspec_path, content, force: true
+        write_licence_file
+      end
+
+      # What rubocop can't autocorrect in Rails' plugin templates (the line's lint blocks from the
+      # first push): a documented top-level module, and an engine route block that isn't empty.
+      def prepare_sources_for_lint
+        gsub_file File.join(atom_root, "lib", "#{file_name}.rb"), /^module #{class_name}$/,
+          "# #{@summary.to_s.gsub(/\s+/, " ")}\nmodule #{class_name}"
+        gsub_file File.join(atom_root, "config/routes.rb"), /\.routes\.draw do\nend/,
+          ".routes.draw do\n  # This ATOM's routes.\nend"
+      end
+
+      # Rails' templates follow its omakase style, not the line's rubocop base: rubocop autocorrects
+      # them with the host app's own rubocop and rubocop-rails (MyTask bundles both), so the first
+      # push is lint-clean. Without them the ATOM is left as generated, and the next steps say so.
+      def autocorrect_lint
+        unless rubocop_in_bundle?
+          return say_status(:lint, "rubocop and rubocop-rails are not in this app's bundle: run `rubocop -A` in " \
+            "#{atom_root} before the first push (the ATOM CI line lints every push)", :yellow)
+        end
+
+        clean = inside(atom_root) do
+          run("BUNDLE_GEMFILE=#{Shellwords.escape(Bundler.default_gemfile.to_s)} bundle exec rubocop -A --format quiet",
+            abort_on_failure: false)
+        end
+        return if clean
+
+        say_status :lint, "rubocop left offences in #{atom_root}: fix them before the first push " \
+          "(the ATOM CI line lints every push)", :yellow
       end
 
       # Completes this generator's scope (thecore_generators#22, ADR 0006): fetches
@@ -683,7 +658,8 @@ module Thecore
             Once published (bump lib/#{file_name}/version.rb and push to release/3; the CI publishes it), switch to the published gem:
               4. Replace that line with gem "#{file_name}", "~> <major.minor>"#{published_gem_location}
               5. bundle update #{file_name} --conservative, then commit Gemfile.lock together with the submodule pointer
-            Its own tests run from its directory, on its own test database: cd #{atom_path} && bundle install && bin/rails db:create && bin/rails test
+            Its own tests run from its directory, on its own test database, as the ATOM CI line runs them: cd #{atom_path} && bundle install && (cd test/dummy && bin/rails db:create) && bundle exec rake test
+            Its CI is the ATOM CI line #{ATOM_CI_LINE}: ask the maintainer to add it to the Nightly watcher's watched list (thecore docs/GUIDE.md section 4.2.3).
             From then on every change follows the same loop: edit and test in vendor/submodules/#{file_name}, bump the version, push to release/3, wait for the gem server, bundle update #{file_name} --conservative, commit Gemfile.lock + the submodule pointer.
           MSG
         else
@@ -718,77 +694,154 @@ module Thecore
 
       private
 
-      def gitlab_ci
-        variables = { "GITLAB_EMAIL" => @email, "GITLAB_USER_NAME" => @author }
-        variables["GITLAB_GEM_REPO_TARGET"] = "https://#{gem_host}/" unless rubygems_host?
-        variables["GEM_HOST_API_KEY"] = "${GEMS_REPO_CREDENTIALS}"
-        {
-          "image" => "gabrieletassoni/vscode-devcontainers-thecore:3",
-          "variables" => variables,
-          "stages" => %w[test build],
-          # thecore_generators#26 (mytask's own CI): the dummy app on PostgreSQL 15 (never
-          # SQLite) on every branch push; build_gem needs it, so a red test never publishes.
-          "test_gem" => {
-            "stage" => "test",
-            "rules" => [
-              { "if" => "$CI_COMMIT_TAG", "when" => "never" },
-              { "if" => "$CI_COMMIT_BRANCH" },
-            ],
-            "services" => [{ "name" => "postgres:15-bookworm", "alias" => "db" }],
-            "variables" => {
-              "POSTGRES_PASSWORD" => "postgres", # Throwaway service container, gone with the job.
-              "PGHOST" => "db",
-              "PGUSER" => "postgres",
-              "PGPASSWORD" => "postgres",
-              "RAILS_ENV" => "test",
-              "CI" => "true",
-              "JUNIT_REPORT_DIR" => "$CI_PROJECT_DIR/tmp/junit",
-            },
-            "script" => ["bundle install --quiet", "bin/rails db:create", "bin/rails test"],
-            "artifacts" => {
-              "when" => "always",
-              "expire_in" => "30 days",
-              "paths" => ["tmp/junit/"],
-              "reports" => { "junit" => "tmp/junit/*.xml" },
-            },
-          },
-          "build_gem" => {
-            "rules" => [
-              { "if" => "$CI_COMMIT_TAG", "when" => "never" },
-              { "changes" => ["lib/*/version.rb"], "when" => "on_success" },
-              { "when" => "never" },
-            ],
-            "stage" => "build",
-            "needs" => ["test_gem"], # also downloads test_gem's tmp/junit/
-            "script" => ["/usr/bin/gem-compile.sh"],
-            # The published version's test evidence: the JUnit report of the green run that
-            # gated it, kept in the pipeline of the commit that changed version.rb.
-            "artifacts" => {
-              "name" => "junit-$CI_PROJECT_NAME-$CI_COMMIT_SHORT_SHA",
-              "expire_in" => "never",
-              "paths" => ["tmp/junit/"],
-            },
-          },
-          "include" => [
-            { "template" => "Jobs/SAST.gitlab-ci.yml" },
-            { "template" => "Jobs/Secret-Detection.gitlab-ci.yml" },
-          ],
-          "semgrep-sast" => {
-            "needs" => [],
-            "variables" => { "SAST_EXCLUDED_PATHS" => "spec, test, tests, tmp, vendor, node_modules" },
-          },
-          "secret_detection" => { "needs" => [] },
-          "security-summary" => {
-            "stage" => "test",
-            "needs" => [
-              { "job" => "semgrep-sast", "optional" => true },
-              { "job" => "secret_detection", "optional" => true },
-            ],
-            "allow_failure" => true,
-            "rules" => [{ "if" => '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH' }],
-            "script" => ["ruby script/security_summary.rb gl-sast-report.json gl-secret-detection-report.json"],
-          },
-        }
+      # Parses a comma separated list of ATOM names against the host's Gemfile.lock. Yields an
+      # error message (and returns what the block returns) when a name isn't resolved there or
+      # the lockfile is missing; otherwise returns { name => "~> X.Y" } in the given order.
+      def resolve_dependencies(list)
+        names = list.to_s.split(",").map(&:strip).reject(&:empty?).uniq
+        return {} if names.empty?
+
+        specs = host_lockfile_specs
+        return yield("#{host_lockfile_path} not found: --with needs the host app's resolved versions, run bundle install first.") unless specs
+
+        unknown = names.reject { |name| specs.key?(name) }
+        unless unknown.empty?
+          return yield("Not resolved by this host app's Gemfile.lock: #{unknown.join(", ")}. Add each Thecore ATOM " \
+                       "to the host app first (thecore ADR 0012), or check the name.")
+        end
+
+        names.to_h { |name| [name, "~> #{specs[name].version.segments.first(2).join(".")}"] }
+      end
+
+      def host_lockfile_path
+        File.join(destination_root, "Gemfile.lock")
+      end
+
+      # The host app's resolved gems, by name, or nil without a Gemfile.lock.
+      def host_lockfile_specs
+        return @host_lockfile_specs if defined?(@host_lockfile_specs)
+
+        @host_lockfile_specs =
+          if File.exist?(host_lockfile_path)
+            Bundler::LockfileParser.new(File.read(host_lockfile_path)).specs.to_h { |spec| [spec.name, spec] }
+          end
+      end
+
+      # Every gem the chosen dependencies bring, themselves included, from the host's resolution.
+      def dependency_closure
+        @dependency_closure ||= begin
+          specs = host_lockfile_specs || {}
+          seen = Set.new
+          queue = @dependencies.keys
+          until queue.empty?
+            name = queue.shift
+            next unless seen.add?(name)
+
+            queue.concat(Array(specs[name]&.dependencies).map(&:name))
+          end
+          seen
+        end
+      end
+
+      def brings?(gem_name)
+        dependency_closure.include?(gem_name)
+      end
+
+      def needs_dummy_host_pieces?
+        brings?("devise") || brings?("cancancan")
+      end
+
+      # Chosen dependencies the host resolves from a gem server other than RubyGems, by server.
+      def private_sources
+        @dependencies.keys.each_with_object(Hash.new { |h, k| h[k] = [] }) do |name, sources|
+          source = host_lockfile_specs[name].source
+          next unless source.is_a?(Bundler::Source::Rubygems)
+
+          remotes = source.remotes.map(&:to_s)
+          next if remotes.empty? || remotes.any? { |remote| remote.match?(%r{\Ahttps?://rubygems\.org/?\z}) }
+
+          sources[remotes.first] << name
+        end
+      end
+
+      def rubocop_in_bundle?
+        %w[rubocop rubocop-rails].all? { |name| Gem.loaded_specs.key?(name) }
+      end
+
+      def licence
+        rubygems_host? ? "MIT" : PROPRIETARY_LICENCE
+      end
+
+      # MIT-LICENSE names the ATOM's author (Rails writes the git user's name). A proprietary gem
+      # has no MIT licence file.
+      def write_licence_file
+        path = File.join(atom_root, "MIT-LICENSE")
+        if rubygems_host?
+          gsub_file path, /^Copyright .*$/, "Copyright #{Time.now.year} #{@author}"
+        else
+          remove_file path
+        end
+      end
+
+      def atom_version
+        File.read(File.join(destination_root, atom_root, "lib", file_name, "version.rb"))[/VERSION = "([^"]+)"/, 1]
+      end
+
+      # The GitHub thin caller, as in the line's README: publish target and its key only.
+      def gempush_yml
+        target, secret =
+          if rubygems_host?
+            ["rubygems", "RUBYGEMS_AUTH_TOKEN"]
+          else
+            ["https://#{gem_host}/", "GEMS_REPO_CREDENTIALS"]
+          end
+        <<~YAML
+          # Thin caller of the ATOM CI line #{ATOM_CI_LINE} (thecore ADR 0011): lint, Dummy app tests on
+          # PostgreSQL, gem SBOM, security (brakeman, bundler-audit) and the licence gate at every push / PR
+          # and nightly; a push to release/3 with a new version in lib/#{file_name}/version.rb publishes the gem
+          # only when every job is green. CI changes are made on the line, never here. The licence gate is
+          # report-only until this ATOM's licence issues are closed: then add `licence-gate: blocking`
+          # under `with:`.#{rubygems_host? ? "" : " Needs the GEMS_REPO_CREDENTIALS repository secret: the API key of #{target}."}
+          name: ATOM CI
+
+          on:
+            push:
+            pull_request:
+              branches: [release/3]
+            schedule:
+              - cron: "0 4 * * *" # Nightly, 05:00 Europe/Rome in winter (GitHub cron is UTC)
+            workflow_dispatch:
+
+          permissions:
+            contents: write # the release moment tags and creates the GitHub release
+
+          jobs:
+            atom-ci:
+              uses: gabrieletassoni/thecore/.github/workflows/atom-ci.yml@#{ATOM_CI_LINE}
+              with:
+                publish-target: #{target}
+              secrets:
+                RUBYGEMS_AUTH_TOKEN: ${{ secrets.#{secret} }}
+        YAML
+      end
+
+      # The GitLab thin caller, as in the line's README; the nightly is a pipeline schedule.
+      def gitlab_ci_yml
+        <<~YAML
+          # Thin caller of the ATOM CI line #{ATOM_CI_LINE} (thecore ADR 0011): lint, Dummy app tests on
+          # PostgreSQL, gem SBOM, security (brakeman, bundler-audit) and the licence gate on every branch
+          # pipeline (push, and the nightly pipeline schedule the Nightly watcher creates outside this
+          # file). A push to release/3 that changes lib/*/version.rb publishes the gem to the target below
+          # only when every job is green (credentials: the BANCOLINI_WRITABLE_GEMS_CREDENTIALS CI/CD
+          # variable). The licence gate is report-only until this ATOM's licence issues are closed: then
+          # add ATOM_CI_LICENCE_GATE: blocking.
+          include:
+            - remote: #{ATOM_CI_RAW}/ci/versions.yml
+            - remote: #{ATOM_CI_RAW}/ci/gitlab/atom-ci.yml
+
+          variables:
+            ATOM_CI_PUBLISH_TARGET: #{rubygems_host? ? "rubygems" : "https://#{gem_host}/"}
+        YAML
       end
 
       # --gem-host, tolerating a scheme and a trailing slash (a URL copied from a browser).
@@ -800,13 +853,6 @@ module Thecore
         return "" if rubygems_host?
 
         %( inside the `source "https://#{gem_host}/" do ... end` block)
-      end
-
-      # The GitHub publish workflow pushes to the same host the gemspec's allowed_push_host names.
-      def gempush_yml
-        step = rubygems_host? ? GEMPUSH_RUBYGEMS_STEP : format(GEMPUSH_PRIVATE_HOST_STEP, host: gem_host, url: "https://#{gem_host}")
-        # The step is a heredoc of its own: indent it to the steps list's level.
-        GEMPUSH_TEST_AND_CHECK + (step + GEMPUSH_TAG_AND_RELEASE).gsub(/^/, "      ")
       end
 
       def rubygems_host?

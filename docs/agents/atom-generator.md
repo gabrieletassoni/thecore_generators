@@ -41,84 +41,106 @@ under that app's own Gemfile either way (`vendor/submodules` is a subdirectory o
 land on the same place) — but it makes gem resolution explicit rather than incidental, and it's
 what makes the generator's own test suite tractable at all (see below).
 
-**The dummy app is on PostgreSQL, and only Thecore's CI exists** (thecore_devcontainer#15) —
-`create_rails_engine` also passes `--database=postgresql` and `--skip-ci`. `--skip-ci` drops the
-`.github/workflows/ci.yml` (SQLite, `main` branch) and `.github/dependabot.yml` Rails writes by
-itself, so `gempush.yml`/`.gitlab-ci.yml` (`create_ci_files`) are the ATOM's only pipelines.
-`configure_dummy_database` replaces Rails' postgresql `database.yml` (named `dummy_*`, no host)
-with the pilot ATOM's (`mytask`) shape: server from `PG*` env vars defaulting to `db`, databases
-`<name>_<env>`. `force_atom_database_under_database_url` appends the test-database rule to the
-dummy's `config/boot.rb`: when `DATABASE_URL` is set it keeps only the server/credentials and
-forces `<name>_<RAILS_ENV>`, with `URI` like the App template's test helper (the earlier regex
-on the path turned a server-only URL such as `postgres://u:p@db:5432` into
-`postgres://<name>_test`, dropping the host). It's in `boot.rb`, as in the pilot, not in `test/test_helper.rb`,
-so every entry point is covered (the test helper, which sets `RAILS_ENV=test` before booting,
-`bin/rails db:*`, the `db:test:prepare` subprocess). `setup_gemfile` no longer appends `pg` when
-the Gemfile already declares it (Bundler rejects a gem declared twice). The test checks the rule
-by loading the generated `boot.rb` in a clean `ruby` process with a development `DATABASE_URL`
-and with a server-only one.
-Verified by hand once: a generated ATOM's `bin/rails test` under
-`DATABASE_URL=.../hostapp_development` ran on `<name>_test`.
+**A minimal ATOM on the ATOM test standard** (thecore_generators#30, ADR 0012 in `thecore`, which
+partially supersedes ADR 0006). The generated ATOM depends only on what its author asks for, and
+its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
 
-**A freshly generated ATOM passes its own tests, untouched** (thecore_devcontainer#21). Its setup
-is `bundle install`, `bin/rails db:create`, `bin/rails test`, with no edit in between. Three
-things used to break that. With the API/Admin dependencies, the Thecore engines expect two
-host-app pieces a plugin dummy lacks, so `configure_dummy_host_app` writes the pilot ATOM's
-(`mytask`) `test/dummy/app/models/ability.rb` (empty CanCan `Ability`, the same one the App template writes for a
-host app) and `test/dummy/config/initializers/devise.rb` (Devise's ORM hook, as `devise:install`
-does). Without them boot fails with `uninitialized constant Ability`, then `undefined method
-devise for User`. On Rails 8 a third piece is missing: `rails plugin new` no longer writes
-`app/channels/application_cable/`, while `thecore_backend_commons` includes its cable
-authentication into `ApplicationCable::Connection` at boot and its channels subclass
-`ApplicationCable::Channel`, so the dummy gets both classes too (`skip: true`, a 7.2 dummy already
-has them; without them: `uninitialized constant ApplicationCable`). With `--skip-api-admin-deps`
-neither CanCan nor Devise is in the bundle, so those files and `config/initializers/abilities.rb`
-(which includes `CanCan::Ability`) are not written. `setup_gemfile` always adds
-`gem 'minitest', '~> 5.25'`, the same pin as this gem's own Gemfile (Rails 7.2's runner breaks on
-Minitest 6), and `gem 'minitest-reporters', '~> 1.8'` for the CI's JUnit report. Thecore 3 hosts
-run Rails 7.2 or 8.1 (dual support, ADR 0033 in mytask-imas, Odoo #6091): `setup_gemspec` writes
-`spec.add_dependency "rails", ">= 7.2", "< 8.2"` (`RAILS_REQUIREMENTS`). The ATOM has no
-lockfile, so the `--skip-api-admin-deps` variant resolves the newest Rails the gemspec allows;
-its test checks the ATOM's `Gemfile.lock` resolves Rails 8.1, never 8.2. Since this gem's own
-suite runs on Rails 8.1, the `rails plugin new` in these tests generates an 8.1 ATOM.
+- **Dependencies** (`collect_dependencies`, a task method that runs before `rails plugin new`, so a
+  wrong name creates nothing): `--with=<atom,...>` (always used when given, even interactively), or
+  the prompt `DEPENDENCIES_PROMPT` ("Thecore ATOMs this ATOM depends on (comma separated, empty for
+  none):"), asked again after an error until every name resolves. `resolve_dependencies` reads the
+  host app's `Gemfile.lock` (`destination_root/Gemfile.lock`, `Bundler::LockfileParser`): a name it
+  doesn't resolve, or a missing lockfile when names were given, is a `Thor::Error`
+  non-interactively and a red `say_status` interactively. Each name becomes `~> X.Y` of the
+  resolved version. It returns `{ name => requirement }` (also kept in `@dependencies`). Any
+  resolved gem is accepted, not only `thecore_*`: the VS Code extension's multi-select offers the
+  ATOMs. `--skip-api-admin-deps` and the old `MODEL_DRIVEN_API_REQUIREMENTS` /
+  `THECORE_UI_RAILS_ADMIN_VERSION` constants are gone.
+- **Gemspec** (`setup_gemspec`): Rails' `spec.add_dependency "rails"` line becomes
+  `RAILS_REQUIREMENTS` (`>= 8.1, < 8.2`, the line's Rails line; the upper bound because ATOMs
+  commit no lockfile) followed by one `spec.add_dependency` per chosen ATOM;
+  `required_ruby_version >= 3.3`. Licence (ADR 0015): `MIT` on RubyGems, with `MIT-LICENSE`'s
+  copyright line naming `--author` (Rails writes the git user); with a private `--gem-host`
+  `LicenseRef-Bancolini-Proprietary`, `MIT-LICENSE` deleted and dropped from `spec.files`.
+  `lib/<name>.rb` gets a `require` per chosen ATOM (`setup_gemfile`).
+- **Gemfile** (`setup_gemfile`, rewritten whole): `source "https://rubygems.org"`, `gemspec`, then
+  `DEV_TEST_GEMS` (`pg`, `minitest ~> 5.25` because Rails' runner breaks on Minitest 6,
+  `minitest-reporters ~> 1.8` for the JUnit report). The one addition is `private_sources`: a
+  chosen ATOM the host resolves from a gem server other than RubyGems gets a `source "<server>" do
+  gem "<name>" end` block, since the ATOM's own bundle has no other source for it.
+- **Dummy app host pieces** (`configure_dummy_host_app`), only when `needs_dummy_host_pieces?`:
+  the chosen ATOMs' closure in the host's resolution (`dependency_closure`, their dependencies
+  followed through the lockfile) includes `devise` or `cancancan`. Then the dummy gets the
+  pilot's empty `Ability`, Devise's ORM hook initializer, `ApplicationCable::Connection`/`Channel`
+  (Rails 8 no longer writes them; thecore_backend_commons includes its cable authentication into
+  them at boot) and, in `test/dummy/config/application.rb`, `DUMMY_ASSETS_CONTENT`:
+  `config.assets = ActiveSupport::OrderedOptions.new.merge!(paths: [], precompile: [])`. That is a
+  host-contract stub (ADR 0014 kind C): thecore_backend_commons (`config.assets.prefix`) and
+  mission_control-jobs through thecore_background_jobs (`.paths`, `.precompile`) configure the
+  host's asset pipeline at boot, a host app has Propshaft, the Dummy app has no asset gem (the
+  Gemfile rule above); without it boot fails with `undefined method assets`. The ATOM's own
+  `config/initializers/abilities.rb` (`include CanCan::Ability`) is written only when the closure
+  brings `cancancan` (`brings?`).
+- **What Rails adds and the line replaces** (`remove_rails_ci_and_style`): `.rubocop.yml`
+  (omakase) and `bin/rubocop`, the dummy's `bin/ci` and `config/ci.rb`, its Propshaft initializer
+  and the `config.assets.quiet` line of its `development.rb` (Propshaft left the Gemfile).
+- **CI** (`create_ci_files`): only the thin callers of the line's README. `gempush.yml` ("ATOM
+  CI"): `push`, `pull_request` to `release/3`, `schedule` `0 4 * * *` (the nightly, 05:00
+  Europe/Rome in winter) and `workflow_dispatch`, `contents: write`, one job `uses:
+  gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` with `publish-target:
+  rubygems` and `RUBYGEMS_AUTH_TOKEN`, or with a `--gem-host` `publish-target: https://HOST/` and
+  `RUBYGEMS_AUTH_TOKEN: ${{ secrets.GEMS_REPO_CREDENTIALS }}` (the workflow's secret is the
+  publish target's key, whatever its name). `.gitlab-ci.yml`: `include: remote:` of the line's
+  `ci/versions.yml` and `ci/gitlab/atom-ci.yml`, `ATOM_CI_PUBLISH_TARGET` `rubygems` or
+  `https://HOST/`. The GitLab nightly is a pipeline schedule the Nightly watcher creates (ADR
+  0018). The licence gate stays report-only (the line's default) until the ATOM's licence issues
+  are closed; the callers' comments say how to switch it. `script/security_summary.rb` is no
+  longer fetched: the line provides it.
+- **Lint files** (`create_lint_files`): `.rubocop.yml` inheriting
+  `https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/rubocop.yml` (no
+  `.rubocop_todo.yml`: a new ATOM has no offences to freeze) with `Gemspec/RequireMFA` off (the
+  line publishes with an API key, which an MFA-required gem refuses without a one-time password),
+  `.rubocop` with `--ignore-parent-exclusion`, and `.gitignore` (`GITIGNORE_CONTENT`:
+  `Gemfile.lock`, `.rubocop-https*`, the files the line's scripts write locally, build and dummy
+  runtime files; `rails plugin new -G` writes none). No `config/brakeman.ignore` or
+  `.bundler-audit.yml`: they are added only when a finding is accepted.
+- **Lint-clean output**: Rails' templates follow its omakase style (double quotes, spaces inside
+  array brackets, no frozen-string comment), about 140 offences against the line's base.
+  `prepare_sources_for_lint` fixes what rubocop can't autocorrect (a doc comment from `--summary`
+  on the top-level module, a comment in the empty engine route block); `autocorrect_lint` then
+  runs `bundle exec rubocop -A --format quiet` in the ATOM with `BUNDLE_GEMFILE` set to the running
+  bundle (`Bundler.default_gemfile`: the host app's, or this gem's in its tests) when that bundle
+  has `rubocop` and `rubocop-rails` (`Gem.loaded_specs`; MyTask has both). Without them, or when
+  offences remain, it logs a yellow `lint` status saying to run `rubocop -A` before the first push.
+  The constants and the `abilities.rb.tt` template are written in the base's style already.
+- **`Rakefile`** (`setup_rakefile`, `RAKEFILE_CONTENT`): Rails' plugin Rakefile plus a
+  `Rake::TestTask` `test` (default task), because the line runs `rake test` from the ATOM's root
+  and the plugin Rakefile only has the dummy's `app:test`.
+- **Behaviour inventory** (`create_behaviour_inventory`): `docs/BEHAVIOUR_INVENTORY.md` with the
+  header the `behaviour-inventory` skill keeps (ATOM, release line 3 and the version from
+  `lib/<name>/version.rb`, last full audit `none`, seams `none yet`) and its one-paragraph intro,
+  no entries.
 
-**It publishes like the real ATOMs** (thecore_devcontainer#14), test gate included (#26): a red
-test never publishes. The repository starts on `release/3` (`git init -b release/3`, and the next
-steps push to it), the only branch that publishes. `gempush.yml` ("Test and publish", the base
-ATOMs' own workflow, e.g. `thecore_backend_commons`) runs on pushes and pull requests on
-`release/3`: a `test` job on a PostgreSQL 15 service (Ruby 3.3, `bin/rails db:create`,
-`bin/rails test`, `JUNIT_REPORT_DIR` set, the report uploaded as the `junit` artifact even on
-failure) and a `publish` job with `needs: test`, only on a push. `publish` skips a version whose
-tag exists (`version_exists`), pushes the gem first and tags it after (a failed push leaves no tag,
-so re-running retries it), then creates the version's GitHub release with the JUnit report
-attached. A rerun after a failed tag push does not push again: the publish step
-skips a version the gem host already has (RubyGems: `api/v2/rubygems/<gem>/versions/<version>.json`
-answers 200; a `--gem-host`: `gem spec --remote` authenticated with the same key, which falls back to
-pushing if the key can't read), and the tag and the release follow (host Odoo #6259). `create_junit_report` writes `test/support/junit_report.rb` (minitest-reporters, active
-only when `JUNIT_REPORT_DIR` is set) and requires it from `test/test_helper.rb` right after
-`rails/test_help`; the end-to-end tests run the ATOM's suite a second time with
-`JUNIT_REPORT_DIR` and check the XML. `.gitlab-ci.yml` (`create_ci_files`, built by the private
-`gitlab_ci`) follows the pilot's spot ATOM (`mytask`): `test_gem` runs the suite on a
-`postgres:15-bookworm` service (alias `db`) on every branch push, never on a tag, with the JUnit
-report as an artifact and in the Tests tab; `build_gem` `needs: [test_gem]`, runs the image's
-`gem-compile.sh` only when `lib/*/version.rb` changes and never on a tag, and keeps the JUnit
-report as a never-expiring artifact; it includes GitLab's `Jobs/SAST` and
-`Jobs/Secret-Detection` templates (`needs: []`), and `security-summary` (`allow_failure`, scanner
-needs optional) runs `ruby script/security_summary.rb gl-sast-report.json
-gl-secret-detection-report.json`. `fetch_security_summary` gets that script and its test
-(`test/script/security_summary_test.rb`, plain Minitest, picked up by `bin/rails test`) from
-`thecore`'s samples through `SampleFetcher`, like `ATOM_CLAUDE.md`. `--gem-host=HOST` (default
-`rubygems.org`; a scheme and trailing slash are stripped, anything that isn't a host name or
-`host:port` is refused by `validate_gem_host!` before `rails plugin new` runs) sets the gemspec's
-`allowed_push_host` to `https://HOST` and, for a host other than RubyGems,
-`GITLAB_GEM_REPO_TARGET: https://HOST/`. With RubyGems the variable is left out: `gem-compile.sh`
-falls back to RubyGems only when it is unset, and the old `https://${GEM_HOST}/` was `https:///`
-with an empty `GEM_HOST`. `gempush.yml` (`gempush_yml`) follows the same host: with RubyGems it
-pushes with the `RUBYGEMS_AUTH_TOKEN` secret (`gem push *.gem`); with another host it runs
-`gem push --host https://HOST *.gem` with `GEM_HOST_API_KEY` from the `GEMS_REPO_CREDENTIALS`
-repository secret (the GitLab variable's name), since RubyGems would refuse a gem whose
-`allowed_push_host` names another server. The next steps then name the host's `source "https://HOST/" do` block,
-and give the ATOM's test sequence (`bundle install && bin/rails db:create && bin/rails test`).
+**The dummy app's database** (thecore_devcontainer#15) — `configure_dummy_database` replaces
+Rails' postgresql `database.yml` (named `dummy_*`, no host) with the pilot ATOM's (`mytask`)
+shape: server from `PG*` env vars defaulting to `db`, databases `<name>_<env>`.
+`force_atom_database_under_database_url` appends the test-database rule to the dummy's
+`config/boot.rb`: when `DATABASE_URL` is set it keeps only the server/credentials and forces
+`<name>_<RAILS_ENV>`, with `URI` like the App template's test helper (a regex on the path turned a
+server-only URL such as `postgres://u:p@db:5432` into `postgres://<name>_test`, dropping the
+host). It's in `boot.rb`, as in the pilot, not in `test/test_helper.rb`, so every entry point is
+covered (the test helper, `bin/rails db:*`, the `db:test:prepare` subprocess). The test checks the
+rule by loading the generated `boot.rb` in a clean `ruby` process. The line's test job unsets
+`DATABASE_URL` and uses the `PG*` service anyway.
+
+**A freshly generated ATOM passes the line, untouched** (thecore_devcontainer#21,
+thecore_generators#30). The repository starts on `release/3` (`git init -b release/3`), the only
+branch that publishes. Verified on 2026-12-06 by running `atom-ci/v3`'s own `ci/bin/lint`,
+`ci/bin/test`, `ci/bin/sbom`, `ci/bin/security` and `ci/bin/licences` (as the GitHub nightly) on a
+fresh clone of two ATOMs generated against MyTask's real `Gemfile.lock`, with no `--with` and with
+`--with=thecore_backend_commons`: all green (the licence gate, report-only, lists the upstream
+ATOMs' undeclared licences already tracked in their repositories). The end-to-end tests repeat
+lint and test on every run (below).
 
 **Gemspec rewriting reads once, applies one in-memory pass of targeted substitutions, writes
 once** — not `createATOM.js`'s own blind "rewrite every line, branch on substring" approach
@@ -129,10 +151,8 @@ line; a full-file line-by-line port would silently stop matching several fields)
 `gsub_file` call per field either (an early draft did this — 8 separate full read-modify-write
 cycles against the same small gemspec file, caught in review as wasted I/O for no benefit; the
 one-read/one-write shape now matches `setup_gemfile`'s own single-append design just below it).
-One deliberate correctness fix along the way: the JS's `.add_dependency` branch *replaces* the
-whole matched line, which happens to be `spec.add_dependency "rails", ...` in current Rails —
-silently dropping the gem's own Rails dependency entirely whenever the two Thecore dependencies
-are added. `setup_gemspec` appends its two lines right after that one instead of replacing it.
+The Rails dependency line is replaced by the line's Rails requirement followed by the chosen
+dependencies (above), never dropped.
 
 **Three guards catch real, observed collision hazards, all added during review after being
 reproduced directly against this very host app's own `vendor/submodules/mytask`**:
@@ -161,15 +181,6 @@ reproduced directly against this very host app's own `vendor/submodules/mytask`*
   rather than relying solely on the `vendor/submodules` guard above, since a Gemfile entry and a
   `vendor/submodules` directory are two independent pieces of state that could in principle
   drift apart (e.g. a submodule removed by hand without touching the Gemfile).
-
-**No `.gitignore` is written** (verified directly, not assumed: a fresh `rails plugin new --full`
-output has no log/tmp/sqlite artifacts anywhere in the tree yet — nothing has been bundled or
-run against the dummy app at the point the initial commit happens, so it's clean regardless).
-`createATOM.js`'s own custom gitignore-fetch step is out of this ticket's scope entirely (and
-was never revisited to reflect the mattpocock-skills-era `.claude`/`.bundle`/`.gem` mount
-patterns the App template's own `samples/` assets now carry) — a candidate for a future ticket
-if the growing dummy-app tree ever makes an unignored initial commit less clean than verified
-here.
 
 **`fetch_claude_md`** (thecore_generators#22) — completes this generator's scope by fetching
 `thecore`'s own `samples/ATOM_CLAUDE.md` and writing it as the new ATOM's `CLAUDE.md`, via
@@ -224,7 +235,7 @@ instead of the next-steps message.
 
 **Prompts fall back to non-interactive behavior on more than just an explicit `--non-interactive`
 flag** — `effectively_non_interactive?` (used by `validate_non_interactive_options!`,
-`required_field`, and `collect_api_admin_deps_choice` alike) also treats "no real TTY behind
+`required_field`, and `collect_dependencies` alike) also treats "no real TTY behind
 stdin/stdout" as non-interactive, via the shared `Thecore::Generators::TtyDetection.real_tty?`
 (`lib/generators/thecore/tty_detection.rb`) — a small module extracted during this ticket's own
 review after it turned out `AssociationWiring`'s existing `interactive_association_prompt?` (a
@@ -257,16 +268,24 @@ plumbing, since `Thor::Actions#run`'s `system` call inherits the parent process'
 default. `setup` also writes a minimal stub `Gemfile` at `destination_root` (a real host app
 always has one; `Rails::Generators::Actions#gem`'s own `append_file_with_newline` call in
 `add_gem_to_host_gemfile` errors on a missing file otherwise) and pre-creates `vendor/submodules`
-(the generator's own first guard check requires it). Only 3 of the file's 10 tests (4 with `THECORE_REAL_SAMPLES_DIR` set) actually reach
-`create_rails_engine`'s real `rails plugin new` subprocess (the guard-check and `--gem-host` tests fail
-before ever reaching it; the `CLAUDE.md`-fetch-failure test builds an `AtomGenerator` instance directly
-and calls `fetch_claude_md` on it, the same "construct the generator, call the one method under
-test" pattern `AssociationWiring`'s own test file already established, skipping the subprocess
-entirely). The two end-to-end tests (default and `--skip-api-admin-deps`) then run the generated
-ATOM's own setup and suite (`assert_generated_atom_tests_pass`: `bundle install`,
-`bin/rails db:create`, `bin/rails test` in the ATOM's own bundle, outside this gem's) and require
-at least one run with no failure. So they need network for `bundle install` and the same
-PostgreSQL as this gem's dummy app (`db`, or whatever `DATABASE_URL`/`PG*` name); with the gems
-already installed the file runs in about 15 seconds. Running it in a container as a non-root user
-whose `GEM_HOME` isn't writable, point `GEM_HOME` at a writable gem path too, or the ATOM's
-`bundle install` fails writing the gems' executables.
+(the generator's own first guard check requires it). Only 3 of the file's 15 tests (4 with
+`THECORE_REAL_SAMPLES_DIR` set) reach `create_rails_engine`'s real `rails plugin new` subprocess:
+the guard, `--gem-host` and `--with` rejection tests fail before it, and the prompt tests, the
+missing-rubocop test and the `CLAUDE.md`-fetch-failure test build an `AtomGenerator` instance
+directly and call the one method under test (`collect_dependencies` with `ask` and
+`TtyDetection.real_tty?` stubbed, `autocorrect_lint` with `Gem.loaded_specs` stubbed,
+`fetch_claude_md`), the same pattern `AssociationWiring`'s own test file established. The fast
+`--with` tests use a hand-written host lockfile (`write_host_lockfile!`: thecore_backend_commons
+3.16.0 → thecore_auth_commons → devise, cancancan). The two end-to-end tests (no `--with`, and
+`--with=thecore_backend_commons` with a private `--gem-host`, whose host lockfile is this gem's own
+resolved `Gemfile.lock`) assert the files, then `assert_generated_atom_passes_line_test` runs what
+the line's lint and test jobs run: `bundle exec rubocop` on the line's base (this gem's bundle
+pins `rubocop 1.93.0` / `rubocop-rails 2.38.0`, the line's versions; the base is downloaded from
+`raw.githubusercontent.com`), then in the ATOM's own bundle `bundle install`, `bin/rails
+db:create` in `test/dummy` and `bundle exec rake test`, requiring runs with no failure and no
+skip, and the JUnit report with `JUNIT_REPORT_DIR`. Ruby files are compared with
+`assert_ruby_file`, which turns single quotes into double ones: rubocop's autocorrect decides the
+quoting. So they need network and the same PostgreSQL as this gem's dummy app (`db`, or whatever
+`DATABASE_URL`/`PG*` name); with the gems already installed the file runs in about 30 seconds.
+Running it in a container as a non-root user whose `GEM_HOME` isn't writable, point `GEM_HOME` at
+a writable gem path too, or the ATOM's `bundle install` fails writing the gems' executables.

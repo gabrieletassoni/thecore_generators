@@ -1,16 +1,16 @@
 module Abilities
-    class <%= class_name %>
-        include CanCan::Ability
-        def initialize user
-            if user.present?
-                # Users' abilities
-                # Example: can :read, ModelName
-                # Example: can [:read, :create], ModelName
-                if user.admin?
-                    # Admins' abilities
-                    # Example: can :manage, :all
-                end
-            end
-        end
+  # What this ATOM's models allow, merged into the host app's Ability (thecore_auth_commons).
+  class <%= class_name %>
+    include CanCan::Ability
+
+    def initialize(user)
+      return if user.blank?
+
+      # Users' abilities, for example:
+      # can :read, ModelName
+      # can %i[read create], ModelName
+      # Admins' abilities, for example:
+      # can :manage, :all if user.admin?
     end
+  end
 end

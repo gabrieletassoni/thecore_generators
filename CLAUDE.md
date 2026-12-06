@@ -44,7 +44,7 @@ test/                         dummy/ (PostgreSQL Rails app), generators/, tasks/
 
 ## Tests
 
-**Postgres-only**, never SQLite: `test/dummy` runs on PostgreSQL (`PG*` env vars, default `db`/`5432`/`postgres`/`postgres`), and `test/dummy/config/boot.rb` forces the database to `thecore_generators_<RAILS_ENV>`, so a run never touches the host app's DB. The suite runs on Rails 8.1 (the gem accepts `railties >= 7.2, < 8.2`; `RAILS_VERSION=7.2` runs it on 7.2.4, best effort), `minitest` stays pinned to `~> 5.25`.
+**Postgres-only**, never SQLite: `test/dummy` runs on PostgreSQL (`PG*` env vars, default `db`/`5432`/`postgres`/`postgres`), and `test/dummy/config/boot.rb` forces the database to `thecore_generators_<RAILS_ENV>`, so a run never touches the host app's DB. The suite runs on Rails 8.1 (the gem accepts `railties >= 7.2, < 8.2`; `RAILS_VERSION=7.2` runs it on 7.2.4, best effort, except the `thecore:atom` end-to-end tests, which generate ATOMs on the ATOM CI line's Rails 8.1), `minitest` stays pinned to `~> 5.25`; `rubocop`/`rubocop-rails` are pinned to the ATOM CI line's versions for the `thecore:atom` lint check.
 
 ```bash
 bundle install
