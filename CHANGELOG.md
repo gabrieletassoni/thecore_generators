@@ -1,3 +1,19 @@
+## 3.20.0
+
+- ATOM test standard (#31, thecore#43 Phase A): CI is only the thin caller of the ATOM CI line
+  `atom-ci/v3` (lint, tests with a coverage floor, security, SBOM, blocking licence gate; push/PR,
+  nightly and release), replacing the old test-and-publish workflow. rubocop inherits the line's
+  base, with the offences of 2026-12-06 frozen in `.rubocop_todo.yml`.
+- **Rails 7.2 dropped**: the gemspec requires `rails ">= 8.1", "< 8.2"` instead of `railties ">=
+  7.2", "< 8.2"`. The Gemfile holds only `gemspec` plus the dev/test gems (`pg`, `minitest`,
+  `minitest-reporters`, `rubocop`/`rubocop-rails` at the line's pins); `model_driven_api`,
+  `thecore_ui_rails_admin` and the `RAILS_VERSION=7.2` switch are gone from it, and the Dummy app
+  has no Devise, CanCanCan, `User` or `Ability` any more (thecore ADR 0014).
+- Tests: `model_generator_default_concern_behavior_test.rb` deleted (it tested those two gems'
+  default modules); opt-in seams S1/S2/S3 are defined only when their variable is set, so the
+  default suite has no skips. `docs/BEHAVIOUR_INVENTORY.md` added (empty, with the Optional
+  integrations classified). No change to the generators or their templates.
+
 ## 3.19.0
 
 - ATOM generator: `thecore:atom` generates a minimal ATOM that follows the ATOM test standard
