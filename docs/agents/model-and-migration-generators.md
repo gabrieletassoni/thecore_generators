@@ -257,9 +257,6 @@ so it's available on both host generator classes automatically.
   `addModel.js` templates** — if the shape of a freshly-generated concern ever needs to change,
   update `lib/generators/thecore/model/templates/*.tt` here (the templates are now the single
   source of truth; `thecore_code_extension` no longer renders its own).
-- **Test-only Gemfile entries are not wrapped in `group :test do end`** (see the Gemfile's own
-  comment) — `test/dummy/config/application.rb` preloads a `User`/`Ability` needing Devise/CanCan
-  at *require* time, and `rails/tasks/engine.rake` (loaded by this gem's own Rakefile) requires
-  `test/dummy/config/application.rb` without `RAILS_ENV=test` set, so `Bundler.require(*Rails.groups)`
-  would resolve to `"development"` at that point and skip anything scoped to `:test` — breaking
-  `rake` itself before any test file runs.
+- **The Gemfile holds only `gemspec` and dev/test gems** (thecore ADR 0012/0014): the Dummy app
+  bundles no other ATOM, so the runtime default modules of `model_driven_api` and
+  `thecore_ui_rails_admin` are tested in those gems, not here.

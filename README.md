@@ -486,12 +486,10 @@ gem "thecore_generators", "~> 3.0"
 ## Running tests locally
 
 Tests use a `Rails::Generators::TestCase`-based harness against the `test/dummy` Rails
-app included in this repo (needed to exercise generators the way a real host app would).
-`test/dummy` also boots real `model_driven_api`/`thecore_ui_rails_admin` (and their own
-transitive `thecore_backend_commons`/`thecore_auth_commons` dependencies) as temporary
-git-based dependencies — see the Gemfile's comment — purely so
-`test/generators/thecore/model_generator_default_concern_behavior_test.rb` can prove the
-no-concern default actually works at runtime, not just that no file was written.
+app included in this repo (needed to exercise generators the way a real host app would). It
+bundles only this gem: the Gemfile holds `gemspec` plus the dev/test gems, every runtime
+dependency (Rails `>= 8.1, < 8.2` included) is in the gemspec, and `Gemfile.lock` is never
+committed (the ATOM test standard, thecore ADRs 0011–0014).
 
 `test/dummy` runs on PostgreSQL only (never SQLite). Create its test database once, then run
 the suite:
@@ -528,10 +526,11 @@ for detail.
 
 ## Releasing
 
-Version lives in `lib/thecore_generators/version.rb`. Pushing a commit that bumps it
-triggers `.github/workflows/gempush.yml`, which tags the commit with that version and
-publishes to RubyGems (skipped if the tag already exists) — the same pattern used by the
-other gems in this ecosystem (`model_driven_api`, `thecore_backend_commons`, etc.).
+Version lives in `lib/thecore_generators/version.rb`. CI is the ATOM CI line `atom-ci/v3`
+(`.github/workflows/gempush.yml` is only its thin caller): lint, tests, security, SBOM and the
+licence gate at every push, pull request and nightly; pushing a version bump to `release/3`
+publishes it to RubyGems only when every job is green, then tags it and creates the GitHub
+release with the SBOM and the JUnit report attached.
 
 ## License
 
