@@ -12,6 +12,7 @@ lib/generators/thecore/       workspace_context.rb, atom_aware.rb, association_w
 lib/templates/app_template.rb the `rails new -m` App template
 lib/tasks/                    thecore:check_practices rake task
 test/                         dummy/ (PostgreSQL Rails app), generators/, tasks/, templates/, support/, fixtures/
+docs/BEHAVIOUR_INVENTORY.md   Behaviour inventory (thecore ADR 0013) and Optional integrations (ADR 0014)
 ```
 
 ## Read before working on…
@@ -35,7 +36,7 @@ test/                         dummy/ (PostgreSQL Rails app), generators/, tasks/
 - **Always pass `--non-interactive` from a non-interactive caller**; the TTY guard in `AssociationWiring` is a fallback, not the contract.
 - **Never hand-edit the generated section of a per-model concern** (below `HEADER_COMMENT`): a later generator run may append into it again.
 - `--with-api-concern`/`--with-admin-concern` output is byte-identical to the old `addModel.js` templates; `lib/generators/thecore/model/templates/*.tt` is the single source of truth.
-- Test-only Gemfile entries are **not** wrapped in `group :test do end` (see the Gemfile's comment).
+- The Gemfile holds only `gemspec` and dev/test gems; the Dummy app bundles no other ATOM (thecore ADR 0012/0014). A test that needs another gem's behaviour belongs in that gem's suite.
 - Thor task methods must be defined directly in each generator class body, never moved into an included module (Thor only discovers methods defined there).
 - Any test that invokes a rake task in-process must rescue `SystemExit`.
 - A generator test that shells out to `rails new`/`rails plugin new` must not run under this repo (or the host backend) tree: `exe/rails` walks up to the nearest `bin/rails`.
@@ -44,7 +45,7 @@ test/                         dummy/ (PostgreSQL Rails app), generators/, tasks/
 
 ## Tests
 
-**Postgres-only**, never SQLite: `test/dummy` runs on PostgreSQL (`PG*` env vars, default `db`/`5432`/`postgres`/`postgres`), and `test/dummy/config/boot.rb` forces the database to `thecore_generators_<RAILS_ENV>`, so a run never touches the host app's DB. The suite runs on Rails 8.1 (the gem accepts `railties >= 7.2, < 8.2`; `RAILS_VERSION=7.2` runs it on 7.2.4, best effort, except the `thecore:atom` end-to-end tests, which generate ATOMs on the ATOM CI line's Rails 8.1), `minitest` stays pinned to `~> 5.25`; `rubocop`/`rubocop-rails` are pinned to the ATOM CI line's versions for the `thecore:atom` lint check.
+**Postgres-only**, never SQLite: `test/dummy` runs on PostgreSQL (`PG*` env vars, default `db`/`5432`/`postgres`/`postgres`), and `test/dummy/config/boot.rb` forces the database to `thecore_generators_<RAILS_ENV>`, so a run never touches the host app's DB. The Gemfile holds only `gemspec` and the dev/test gems: `pg`, `minitest ~> 5.25`, `minitest-reporters`, and `rubocop` 1.93.0 / `rubocop-rails` 2.38.0, pinned to the ATOM CI line's `ci/versions.yml` for the `thecore:atom` end-to-end tests (move them with the line). Every runtime dependency, Rails included (`>= 8.1, < 8.2`), is in the gemspec. `Gemfile.lock` is never committed. The default suite has no skipped tests; the opt-in seams below are defined only when their variable is set. The `thecore:atom` end-to-end tests and the App template's `cable.yml` comparison need the network.
 
 ```bash
 bundle install
@@ -56,15 +57,40 @@ THECORE_REAL_SAMPLES_DIR=<thecore checkout>/samples bundle exec rake test  # + r
 THECORE_REAL_INSTALL=1 bundle exec ruby -Itest test/templates/app_template_test.rb -n /installers/  # S3, real installer chain
 ```
 
-Every change gets tests; keep `CLAUDE.md` or the `docs/agents/` file it points to accurate whenever the behaviour it describes changes. Details: `docs/agents/testing.md`.
+New behaviour starts as `confirmed` entries in `docs/BEHAVIOUR_INVENTORY.md` (thecore ADR 0013), with tests whose names start with the entry id, in the same commit as the code. No code for a gem outside the gemspec's dependency closure (thecore ADR 0014): see the inventory's Optional integrations table. Every change gets tests; keep `CLAUDE.md` or the `docs/agents/` file it points to accurate whenever the behaviour it describes changes. Details: `docs/agents/testing.md`.
 
-## Releasing
+## CI and release
 
-Version lives in `lib/thecore_generators/version.rb` (currently `3.19.0`). Pushing a commit that
-bumps it publishes it: `.github/workflows/gempush.yml` runs the test suite (PostgreSQL 15, Ruby 3.3, JUnit report kept as the `junit` artifact) on every push and pull request on `release/3`; on a push its `publish` job runs only when the tests are green, and only for a version in `lib/*/version.rb` with no tag yet: it pushes the gem to RubyGems, then tags it and creates the GitHub release with the JUnit report attached. If a rerun finds the version already on RubyGems (the tag push failed after the gem push), it skips the push and creates the tag and the release. A red test never publishes (the former separate `ci.yml` is merged into it). Same pattern as the other gems in
-this ecosystem.
+`.github/workflows/gempush.yml` is only a thin caller of the ATOM CI line,
+`gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` (thecore ADR 0011; the line's
+README on that branch is the reference). At every push and pull request, nightly (05:00
+Europe/Rome, `schedule:`) and at release, the line runs:
 
-Secret scanning with push protection is the only check that blocks a push: if it fires on a real secret, remove it from the commit and rotate the secret; never bypass it (`docs/agents/security-scanning.md`).
+- **lint**: rubocop and rubocop-rails at the versions pinned in the line's `ci/versions.yml`, on
+  `.rubocop.yml`, which inherits the line's `ci/rubocop.yml`. `.rubocop_todo.yml` freezes the
+  offences of 2026-12-06: new code may not add any, and nobody mass-autocorrects.
+- **test**: the suite above on PostgreSQL, with SimpleCov line + branch coverage; it fails below
+  `.coverage-floor.yml`, which is raised by hand only (after each Behaviour inventory seam lands).
+- **security**: bundler-audit (blocking at release and nightly); brakeman is skipped, since the gem
+  has no `app/`. Accepted findings go in `.bundler-audit.yml` (each with an expiry and a note);
+  there are none today.
+- **sbom**: the gem SBOM (CycloneDX JSON 1.7) and its `.sha256`.
+- **licences**: the licence gate on the SBOM, **blocking** (`licence-gate: blocking`).
+
+Release: bump `lib/thecore_generators/version.rb` (currently `3.20.0`) and `CHANGELOG.md`, and push
+to `release/3`. The line's publish job runs only on `release/3`, only when every job above is green
+and only for a version with no tag yet: it verifies the SBOM, pushes the gem to RubyGems.org
+(skipping a version already there), tags it and creates the GitHub release with the SBOM, its
+`.sha256` and the JUnit report attached. Then, in each host app, `bundle update thecore_generators
+--conservative` and commit `Gemfile.lock` together with the moved submodule pointer.
+
+The nightly is watched by the Nightly watcher (thecore ADR 0018): a red nightly becomes a
+"Nightly red" issue here.
+
+Configured in the GitHub repository settings, not in files: **CodeQL** default setup (report-only),
+**secret scanning with push protection** (a push containing a recognised secret is rejected: remove
+it and rotate it, never bypass), **Dependabot alerts** with no `dependabot.yml`
+(`docs/agents/security-scanning.md`).
 
 ## Agent skills
 

@@ -99,7 +99,7 @@ chain runs last: `thecore_backend_commons:install` (`config/cable.yml`) and
 the only Redis mention a new app has). The template also writes that same Solid Cable
 `cable.yml` itself, at template time, so a declined chain doesn't leave the Redis one
 `--skip-solid` writes; the core test compares it byte for byte with the generator's template in
-the bundled `thecore_backend_commons`. Otherwise the template produces what `rails new
+`thecore_backend_commons`' `release/3` on GitHub (this suite doesn't bundle that gem). Otherwise the template produces what `rails new
 --skip-solid --skip-kamal --skip-thruster` writes, except SSL: `--skip-kamal` also turns on
 `force_ssl`/`assume_ssl`, while a Thecore installation terminates SSL at its proxy, so those stay
 commented out (which is why the caller should **not** pass the switches; the template does it). It sets the three switches on the

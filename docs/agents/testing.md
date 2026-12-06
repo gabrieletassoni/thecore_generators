@@ -50,12 +50,13 @@ Key test files:
   the generated ATOM the way the ATOM CI line's lint and test jobs do (rubocop on the line's base,
   `bundle install`, `bin/rails db:create` in `test/dummy`, `bundle exec rake test`), a
   Gemfile-collision case (an existing `gem "tcp_debugger", ...` line in the host Gemfile is never
-  duplicated — also a full run), S2 on `thecore`'s real samples (skipped unless
+  duplicated — also a full run), S2 on `thecore`'s real samples (defined only when
   `THECORE_REAL_SAMPLES_DIR` names a `samples/` folder: the ATOM's `CLAUDE.md` describes the ATOM
   test standard, and the ATOM passes the line's lint and test), and the `CLAUDE.md` fetch's own
-  failure/abort message. These tests need Rails 8.1 (the ATOM's gemspec requires the line's
-  `>= 8.1, < 8.2`, so `RAILS_VERSION=7.2` can't run them) and network (`bundle install`, the
-  line's rubocop base). See `AtomGenerator`'s own section in `docs/agents/atom-generator.md`
+  failure/abort message. These tests need the network (`bundle install`, the line's rubocop
+  base). The `--with=thecore_backend_commons` run reads the fixture host lockfile
+  (`write_host_lockfile!`, thecore_backend_commons 3.16.0), never this suite's own bundle, which
+  holds no other ATOM. See `AtomGenerator`'s own section in `docs/agents/atom-generator.md`
   for why its `destination` isn't under this gem's own `tmp/` the way every other generator
   test's is.
 - `test/support/check_practices_fixtures.rb` — shared fixture-writing/cleanup/task-invocation
@@ -84,31 +85,23 @@ Key test files:
   host-app fix staying in the host app even when the process's own `Dir.pwd` is `Dir.chdir`'d
   into an unrelated fixture ATOM first, and a companion shared by two action kinds with the
   same action name being fixed once without tripping Thor's file-collision prompt.
-- `test/generators/thecore/model_generator_default_concern_behavior_test.rb` — proves,
-  integration-level (not just "no file was written"), that a model generated with **no**
-  `Api::`/`RailsAdmin::` concern still gets a working default `json_attrs`/`navigation_label`
-  at runtime. This is why `test/dummy` boots real `model_driven_api` (`~> 3.13, >= 3.13.2`) and
-  `thecore_ui_rails_admin` (`~> 3.8`) in the Gemfile — both resolved normally from RubyGems (no
-  pin needed; both gems, and their own `thecore_backend_commons` dependency, are published with
-  the `DefaultModuleRegistry` code this test exercises). None of this reaches
-  `thecore_generators.gemspec`'s actual runtime dependency (`railties` only) — a host app
-  installing this gem for real picks up none of it.
 - `test/generators/thecore/association_wiring_test.rb` — interactive/non-interactive cardinality
   prompt, idempotent re-runs, cross-boundary logging, header-comment presence. Builds generator
   instances directly (`Thecore::Generators::MigrationGenerator.new`/`ModelGenerator.new`) rather
   than using `run_generator`, since it exercises both host classes' independent
   `create_migration_file` overrides in the same file.
-- Rails line (Odoo #6091, ADR 0033 in mytask-imas): the Gemfile runs the suite on Rails 8.1
-  (`~> 8.1, >= 8.1.4.1`), the only line CI tests, so `rails new`/`rails plugin new` in the
-  template and ATOM tests generate 8.1 apps and ATOMs. The gemspec accepts `railties >= 7.2, <
-  8.2` (dual support, best effort): `RAILS_VERSION=7.2 bundle update rails && RAILS_VERSION=7.2
-  bundle exec rake test` runs the suite on 7.2.4 locally; a plain `bundle update rails` goes back.
-  The dummy's `model_driven_api` floor is 3.13.2, the first that renders JSON with `include:` on 8.1.
-- Pin note: `minitest` is pinned to `~> 5.25` on both lines — Rails 7.2's
-  `rails/test_unit/line_filtering.rb` overrides `Minitest::Test.run` with a 2-arg signature that
-  Minitest 6.x's 3-arg arity breaks; an unconstrained `minitest` resolves to 6.x on a fresh
-  `bundle install` (no committed `Gemfile.lock`) and fails every 7.2 test run before a single test
-  executes. Same pin as the other ATOMs' suites.
-- Opt-in seams that need more than the offline suite: S1/S2 (`THECORE_REAL_SAMPLES_DIR`, the real
+- Rails line: the gemspec requires `rails >= 8.1, < 8.2` (the ATOM CI line's, thecore ADR 0012),
+  so `rails new`/`rails plugin new` in the template and ATOM tests generate 8.1 apps and ATOMs.
+  Rails 7.2 is no longer supported (until 3.19.x the gemspec accepted `railties >= 7.2`).
+- Bundle: `gemspec` + `pg`, `minitest`, `minitest-reporters`, and `rubocop` 1.93.0 /
+  `rubocop-rails` 2.38.0 (the ATOM CI line's pins, for the `thecore:atom` lint check). No other
+  ATOM: the Dummy app has no Devise, CanCanCan, `User` or `Ability` (thecore ADR 0014). The App
+  template's `cable.yml` is compared byte for byte with `thecore_backend_commons`' installer
+  template read from its `release/3` on GitHub. Child `rails new` processes run with
+  `BUNDLE_GEMFILE=Bundler.default_gemfile`, so in the line's test job they get its
+  `Gemfile.atom-ci` (the one with SimpleCov, which the job's `RUBYOPT` starts in every Ruby process).
+- Pin note: `minitest` is pinned to `~> 5.25`, like the other ATOMs' suites (Rails' test runner
+  breaks on Minitest 6).
+- Opt-in seams, defined only when their variable is set (the default suite has no skips): S1/S2 (`THECORE_REAL_SAMPLES_DIR`, the real
   `thecore` samples) and S3 (`THECORE_REAL_INSTALL=1`, the App template's real installer chain,
   `docs/agents/app-template.md`).
