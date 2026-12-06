@@ -1,4 +1,4 @@
-## Unreleased
+## 3.19.0
 
 - ATOM generator: `thecore:atom` generates a minimal ATOM that follows the ATOM test standard
   (#30, ADR 0012 in `thecore`). Dependencies are opt-in: `--with=<atom,...>` or the prompt
