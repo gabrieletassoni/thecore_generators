@@ -48,5 +48,10 @@ gem "minitest", "~> 5.25"
 gem "model_driven_api", "~> 3.13", ">= 3.13.2" # 3.13.2: JSON with include: on Rails 8.1
 gem "thecore_ui_rails_admin", "~> 3.8"
 
+# The thecore:atom tests autocorrect and lint the ATOMs they generate with the ATOM CI line's
+# rubocop base, at the versions the line pins (thecore atom-ci/v3, ci/versions.yml).
+gem "rubocop", "1.93.0", require: false
+gem "rubocop-rails", "2.38.0", require: false
+
 # JUnit XML report in CI (test/support/junit_report.rb, only when JUNIT_REPORT_DIR is set).
 gem "minitest-reporters", "~> 1.8"

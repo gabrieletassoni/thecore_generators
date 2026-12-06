@@ -42,21 +42,20 @@ Key test files:
   locale-file cases specific to `CompanionFiles`.
 - `test/generators/thecore/atom_generator_test.rb` — `thecore:atom`'s own guard checks (missing
   `vendor/submodules`, an invalid/shell-unsafe name, an already-existing `vendor/submodules/
-  <name>`, missing `--non-interactive` flags — none of these reach the real `rails plugin new`
-  subprocess, nor does an invalid `--gem-host`), one full end-to-end generation each for the
-  default (API/Admin deps included, RubyGems) and `--skip-api-admin-deps` (with a private
-  `--gem-host`) paths (the only two tests that do reach it — the former's own
-  assertions include the `CLAUDE.md` fetch, byte-for-byte against the fixture, same fixture
-  directory `test/templates/app_template_test.rb` already uses via `THECORE_SAMPLES_SOURCE`), a
+  <name>`, missing `--non-interactive` flags, an invalid `--gem-host`, a `--with` name the host's
+  `Gemfile.lock` doesn't resolve or a missing lockfile — none of these reach the real `rails plugin
+  new` subprocess), the dependency prompt and the missing-rubocop fallback (generator instance
+  built directly, one method called), two end-to-end generations (no `--with` on RubyGems, and
+  `--with=thecore_backend_commons` with a private `--gem-host`) that assert the files and then run
+  the generated ATOM the way the ATOM CI line's lint and test jobs do (rubocop on the line's base,
+  `bundle install`, `bin/rails db:create` in `test/dummy`, `bundle exec rake test`), a
   Gemfile-collision case (an existing `gem "tcp_debugger", ...` line in the host Gemfile is never
   duplicated — also a full run), S2 on `thecore`'s real samples (skipped unless
-  `THECORE_REAL_SAMPLES_DIR` names a `samples/` folder, as in the App template's S1: the ATOM's
-  `CLAUDE.md` has the test sequence, "Publishing" and "Security scanning", and the security
-  summary's test passes inside the ATOM via `bin/rails test`), and the `CLAUDE.md` fetch's own failure/abort message, tested by
-  building an `AtomGenerator` instance directly and calling `fetch_claude_md` on it rather than
-  `run_generator`ing the whole pipeline — the same "construct the generator, call the one method
-  under test" pattern `AssociationWiring`'s own test file already established, skipping the
-  subprocess for a case that doesn't need it. See `AtomGenerator`'s own section in `docs/agents/atom-generator.md`
+  `THECORE_REAL_SAMPLES_DIR` names a `samples/` folder: the ATOM's `CLAUDE.md` describes the ATOM
+  test standard, and the ATOM passes the line's lint and test), and the `CLAUDE.md` fetch's own
+  failure/abort message. These tests need Rails 8.1 (the ATOM's gemspec requires the line's
+  `>= 8.1, < 8.2`, so `RAILS_VERSION=7.2` can't run them) and network (`bundle install`, the
+  line's rubocop base). See `AtomGenerator`'s own section in `docs/agents/atom-generator.md`
   for why its `destination` isn't under this gem's own `tmp/` the way every other generator
   test's is.
 - `test/support/check_practices_fixtures.rb` — shared fixture-writing/cleanup/task-invocation

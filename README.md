@@ -221,12 +221,13 @@ templates exactly:
 
 ### `rails generate thecore:atom NAME`
 
-A Ruby port of `thecore_code_extension`'s `createATOM.js` — produces a complete, working ATOM
-(a Rails engine, the Thecore unit of modular functionality) from a terminal, no VS Code
+Produces a minimal ATOM (a Rails engine, the Thecore unit of modular functionality) that follows
+the **ATOM test standard** from its first commit (ADR 0012 in `thecore`): it depends only on what
+you ask for, and its CI is the shared ATOM CI line `atom-ci/v3`. From a terminal, no VS Code
 required:
 
 ```bash
-rails generate thecore:atom tcp_debugger
+rails generate thecore:atom tcp_debugger --with=thecore_backend_commons
 ```
 
 Unlike every other generator in this gem, `thecore:atom` takes **no `--atom=NAME` option** —
@@ -238,62 +239,60 @@ exists — the last one matters because `rails plugin new`'s own `-f` (force) fl
 silently overwrite an existing ATOM with the same name.
 
 It prompts (interactively, or via `--summary=`/`--description=`/`--author=`/`--email=`/`--url=`
-with `--non-interactive`) for the same five fields `createATOM.js` always has, then:
+with `--non-interactive`) for the same five fields `createATOM.js` always had, then:
 
+- **Dependencies are opt-in.** `--with=<atom,...>` (comma separated; given, it skips the prompt), or interactively the prompt
+  "Thecore ATOMs this ATOM depends on (comma separated, empty for none)", asked again until every
+  name resolves. Each name must be resolved by the host app's `Gemfile.lock` (a name it doesn't
+  resolve, or a missing lockfile, stops the generator before it writes anything) and is declared
+  in the gemspec as `~> X.Y` of that version, with its `require` in `lib/<name>.rb`. With none the
+  gemspec depends only on `rails ">= 8.1", "< 8.2"`, the Rails line of `atom-ci/v3`. There is no
+  `--skip-api-admin-deps` and no hard-coded Thecore version any more.
 - Shells to `rails plugin new <path> -fG --skip-gemfile-entry --skip-hotwire --full
-  --database=postgresql --skip-ci` (via `bundle exec`, for robust gem resolution regardless of
-  environment), producing the standard Rails engine skeleton. The dummy app runs on PostgreSQL
-  (never SQLite): its `database.yml` takes the server from `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`
-  (default: the devcontainer's `db`) and uses `<name>_development`/`_test`/`_production`. Its
-  `config/boot.rb` applies the test-database rule: when `DATABASE_URL` is set (the devcontainer
-  points it at the host app's development database), it keeps the server/credentials but always
-  uses `<name>_<RAILS_ENV>` (also when the URL names only the server), so running the ATOM's tests (the test helper sets `RAILS_ENV=test`)
-  never touches development data. `--skip-ci` drops the SQLite-based `.github/workflows/ci.yml`
-  and `.github/dependabot.yml` `rails plugin new` writes by itself: the only CI is Thecore's own
-  (below).
-- Asks (`yes?`-style, default yes; `--skip-api-admin-deps` in non-interactive mode) whether to
-  add `model_driven_api`/`thecore_ui_rails_admin` as dependencies — at this gem's own ADR 0001
-  floor (`~> 3.8` for `thecore_ui_rails_admin`) and at `model_driven_api ~> 3.13, >= 3.13.2`
-  (older ones fail on Rails 8.1), not `createATOM.js`'s stale `~> 3.1`/`~> 3.2`. Declining adds
-  neither; the Scaffold Files/directories below are created either way.
-- Creates the same Scaffold Files/directories `createATOM.js` always has: `db/migrate`, the
-  API/RailsAdmin concern directories, `config/initializers`, `config/locales`,
+  --database=postgresql --skip-ci` (via `bundle exec`). The Dummy app runs on PostgreSQL (never
+  SQLite): its `database.yml` takes the server from `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`
+  (default: the devcontainer's `db`) and uses `<name>_development`/`_test`/`_production`; its
+  `config/boot.rb` keeps only the server and credentials of a `DATABASE_URL` and always uses
+  `<name>_<RAILS_ENV>`, so the ATOM's tests never touch the host's development data. Rails' own
+  CI and style (`.rubocop.yml`, `bin/rubocop`, the Dummy app's `bin/ci` and `config/ci.rb`) and
+  its Propshaft settings are removed.
+- **Gemfile**: `gemspec` plus `pg`, `minitest ~> 5.25` and `minitest-reporters ~> 1.8` only (plus
+  a `source "<server>" do` block for a `--with` gem the host resolves from a private gem server).
+- **Dummy app host pieces** (`Ability`, Devise's ORM hook, ApplicationCable base classes, and a
+  stand-in for the host's asset pipeline that the Thecore engines configure at boot) and the
+  ATOM's `config/initializers/abilities.rb` are written only when the chosen dependencies bring
+  Devise or CanCanCan (read from the host's resolution).
+- **Thin callers only**: `.github/workflows/gempush.yml` calls
+  `gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` on every push, pull requests
+  to `release/3`, the nightly `schedule:` and `workflow_dispatch`; `.gitlab-ci.yml` includes the
+  line's `ci/versions.yml` and `ci/gitlab/atom-ci.yml` (the GitLab nightly is a pipeline
+  schedule, created by the Nightly watcher). The only input is the publish target.
+- **Lint files**: `.rubocop.yml` inheriting the line's base by URL (plus `Gemspec/RequireMFA` off:
+  the line publishes with an API key), `.rubocop` with `--ignore-parent-exclusion`, and a
+  `.gitignore` with `Gemfile.lock`, rubocop's `.rubocop-https*` cache and the files the line's
+  scripts write locally. When the host bundles `rubocop` and `rubocop-rails`, the generator runs
+  `rubocop -A` on the new ATOM so Rails' templates match the line's style; otherwise it says to.
+  No `config/brakeman.ignore` or `.bundler-audit.yml`: they come only with a finding to accept.
+- `Rakefile` with a `test` task: the line runs `rake test` from the ATOM's root.
+- **Licence** (ADR 0015 in `thecore`): `MIT` with `MIT-LICENSE` naming the author on RubyGems;
+  `LicenseRef-Bancolini-Proprietary` and no MIT licence file with a private `--gem-host`.
+- An empty `docs/BEHAVIOUR_INVENTORY.md` with its header (ADR 0013), filled later with the
+  `behaviour-inventory` skill.
+- Creates the Scaffold Files/directories `createATOM.js` always had: `db/migrate`, the
+  API/RailsAdmin concern directories, `config/initializers` (`after_initialize.rb`,
+  `add_to_db_migration.rb`, `assets.rb`), `config/locales` (`en.yml`/`it.yml`),
   `lib/root_actions`/`member_actions`/`collection_actions`, JS/CSS asset directories, the
-  RailsAdmin main view directory, `.github/workflows` — plus `after_initialize.rb`/`assets.rb`/
-  `abilities.rb`, `db/seeds.rb`, and `en.yml`/`it.yml` locale files, all with the same skeleton
-  content `createATOM.js` already produces.
-- Generates **both** `.github/workflows/gempush.yml` and `.gitlab-ci.yml` unconditionally — no
-  hosting-profile prompt (see ADR 0006 for why: which git host a developer pushes to is a
-  per-developer choice this ecosystem already treats as generic). Both publish like the real
-  ATOMs (thecore_devcontainer#14), and only after a green test suite (#26): `gempush.yml` runs a
-  `test` job on PostgreSQL 15 on every push and pull request on `release/3` and a `publish` job
-  (`needs: test`, pushes only) that pushes the gem, tags the version and attaches the JUnit report
-  to its GitHub release; `.gitlab-ci.yml` runs `test_gem` on PostgreSQL 15 on every branch push,
-  and `build_gem` (`needs: [test_gem]`) only when `lib/*/version.rb` changes, keeping the JUnit
-  report. `test/support/junit_report.rb` (minitest-reporters, on when `JUNIT_REPORT_DIR` is set)
-  writes that report. Plus GitLab's SAST and Secret Detection
-  templates and a `security-summary` job running `script/security_summary.rb`, which is fetched
-  from `thecore`'s samples with its test (`test/script/security_summary_test.rb`).
+  RailsAdmin main view directory, `db/seeds.rb`; and `test/support/junit_report.rb`
+  (minitest-reporters, on when `JUNIT_REPORT_DIR` is set), the JUnit report the line keeps.
 - `--gem-host=HOST` (default `rubygems.org`) names the gem server: the gemspec's
-  `allowed_push_host` becomes `https://HOST`, and for a host other than RubyGems the GitLab CI
-  pushes there (`GITLAB_GEM_REPO_TARGET`), and so does `gempush.yml` (`gem push --host
-  https://HOST`, with the API key in the GitHub repository secret `GEMS_REPO_CREDENTIALS`). With
-  the default the variable is left out, so the image's `gem-compile.sh` pushes to RubyGems, and
-  `gempush.yml` pushes to RubyGems with the `RUBYGEMS_AUTH_TOKEN` secret. The gemspec requires
-  `rails >= 7.2, < 8.2`: Thecore 3 hosts run Rails 7.2 or 8.1 (dual support). On Rails 8 the dummy
-  app also gets `ApplicationCable::Connection`/`Channel`, which `rails plugin new` no longer
-  writes and `thecore_backend_commons` extends at boot.
-- Rewrites the gemspec's authors/email/homepage/summary/description/metadata fields via targeted
-  in-memory substitutions (not `createATOM.js`'s own blind full-file line rewrite, which —
-  verified directly against a current `rails plugin new --full` gemspec — silently drops the
-  gem's own `rails` dependency when adding the two Thecore ones; this appends instead of
-  replacing).
+  `allowed_push_host` becomes `https://HOST`, and both callers publish there (GitHub:
+  `publish-target: https://HOST/` with the `GEMS_REPO_CREDENTIALS` repository secret; GitLab:
+  `ATOM_CI_PUBLISH_TARGET: https://HOST/`). With the default they publish to RubyGems.
 - `git init`s the new ATOM directory on `release/3` with one initial commit, then **logs** (never runs) the
   exact follow-up commands to create a remote and `git submodule add -b release/3` it into the
-  host app, followed by the "Changing an ATOM" workflow: how to move the host `Gemfile` from the
-  `path:` entry to the published gem (`bundle update <name> --conservative`, then commit
-  `Gemfile.lock` with the submodule pointer) — worded generically, no GitHub/GitLab assumption (ADR 0006: automating a remote-repo-creating,
-  credential-dependent step isn't something this generator does on your behalf).
+  host app, the "Changing an ATOM" workflow, the test sequence the line runs (`bundle install &&
+  (cd test/dummy && bin/rails db:create) && bundle exec rake test`) and the Nightly watcher
+  registration — worded generically, no GitHub/GitLab assumption.
 - Adds `gem "<name>", path: "vendor/submodules/<name>"` to the host app's own `Gemfile` (via
   Thor's own `gem` action) — skipped, with a warning, if the Gemfile already declares a gem with
   that name (the same real collision the `vendor/submodules/<NAME>` guard above protects against,

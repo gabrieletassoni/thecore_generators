@@ -1,3 +1,22 @@
+## Unreleased
+
+- ATOM generator: `thecore:atom` generates a minimal ATOM that follows the ATOM test standard
+  (#30, ADR 0012 in `thecore`). Dependencies are opt-in: `--with=<atom,...>` or the prompt
+  "Thecore ATOMs this ATOM depends on (comma separated, empty for none)"; each name must be
+  resolved by the host's `Gemfile.lock` and goes in the gemspec as `~> X.Y` of that version. The
+  gemspec otherwise depends only on `rails ">= 8.1", "< 8.2"`; `--skip-api-admin-deps` and the
+  hard-coded `model_driven_api`/`thecore_ui_rails_admin` versions are removed. The `Gemfile` holds
+  `gemspec` plus `pg`, `minitest`, `minitest-reporters`. The Dummy app's host pieces (`Ability`,
+  Devise's ORM hook, ApplicationCable bases, a stand-in for the host's asset pipeline) and
+  `abilities.rb` come only when the chosen ATOMs bring Devise or CanCanCan. CI is the thin
+  callers of `atom-ci/v3` (push/PR, release, nightly; publish target only), replacing the copied
+  test/publish jobs and the GitLab security-summary script. Lint files (`.rubocop.yml` on the
+  line's base, `.rubocop`, `.gitignore` with `Gemfile.lock`), a `rake test` task, `rubocop -A` with
+  the host's rubocop, an empty `docs/BEHAVIOUR_INVENTORY.md`, and the licence: MIT on RubyGems,
+  `LicenseRef-Bancolini-Proprietary` on a private `--gem-host`. Tests run the generated ATOMs
+  through the line's lint and test steps; this gem's Gemfile pins rubocop 1.93.0 / rubocop-rails
+  2.38.0 for that.
+
 ## 3.18.0
 
 - App template: new apps run on Solid Queue and Solid Cable in the app's own PostgreSQL, no
