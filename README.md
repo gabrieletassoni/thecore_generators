@@ -37,9 +37,10 @@ feature-complete, including its `CLAUDE.md` fetch from thecore's own `samples/AT
 Both generators are documented in the thecore repo's `docs/GUIDE.md` (§4.2.1, §4.2.2, §4.8) and
 `docs/WALKTHROUGH.md`.
 
-The App template and `thecore:atom` fetch their samples from `thecore`'s `master` on GitHub, so
-a sample this gem starts fetching must be on `master` before the release that fetches it (until
-then the fetch 404s and the generator aborts with a message naming the file). See the
+`thecore:atom` reads its `CLAUDE.md` from `thecore`'s `master`; the App template fetches its
+samples from the `thecore` tag it pins (`THECORE_SAMPLES_REF`), so a sample this gem starts
+fetching must be in that tag (or on `master`, for `thecore:atom`) before the release that fetches
+it (until then the fetch 404s and the generator aborts with a message naming the file). See the
 Unreleased entries in `CHANGELOG.md` for the samples the next release needs.
 
 ### What `rails generate model`/`rails generate migration` do now
@@ -242,8 +243,9 @@ Unlike every other generator in this gem, `thecore:atom` takes **no `--atom=NAME
 creating a *new* ATOM only ever makes sense from a host app's own root, so it doesn't include
 `Thecore::Generators::AtomAware` at all. It fails fast with a clear error if `vendor/submodules/`
 doesn't exist yet in the current app, if `NAME` isn't a valid gem name (lowercase letters,
-digits, underscores, hyphens, starting with a letter), or if `vendor/submodules/<NAME>` already
-exists — the last one matters because `rails plugin new`'s own `-f` (force) flag would otherwise
+digits, underscores, hyphens, starting with a letter; it is underscored, as Rails does:
+`my-atom` becomes `vendor/submodules/my_atom` and the gem `my_atom`), or if
+`vendor/submodules/<NAME>` already exists — the last one matters because `rails plugin new`'s own `-f` (force) flag would otherwise
 silently overwrite an existing ATOM with the same name.
 
 It prompts (interactively, or via `--summary=`/`--description=`/`--author=`/`--email=`/`--url=`
@@ -256,7 +258,9 @@ with `--non-interactive`) for the same five fields `createATOM.js` always had, t
   in the gemspec as `~> X.Y` of that version, with its `require` in `lib/<name>.rb`. With none the
   gemspec depends only on `rails ">= 8.1", "< 8.2"`, the Rails line of `atom-ci/v3`. There is no
   `--skip-api-admin-deps` and no hard-coded Thecore version any more.
-- Shells to `rails plugin new <path> -fG --skip-gemfile-entry --skip-hotwire --full
+- Reads the ATOM's `CLAUDE.md` from `thecore`'s `samples/ATOM_CLAUDE.md` first: if that fails,
+  nothing has been written.
+- Shells to `rails plugin new <absolute path> -fG --skip-gemfile-entry --skip-hotwire --full
   --database=postgresql --skip-ci` (via `bundle exec`). The Dummy app runs on PostgreSQL (never
   SQLite): its `database.yml` takes the server from `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`
   (default: the devcontainer's `db`) and uses `<name>_development`/`_test`/`_production`; its

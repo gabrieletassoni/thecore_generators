@@ -423,10 +423,11 @@ Fixed in 3.21.0 (#40): before it, the action was written and the ATOM's next boo
 `lib/generators/thecore/atom/atom_generator.rb`, templates `abilities.rb.tt` and `seeds.rb.tt`,
 ADR 0006 partially superseded by ADR 0012, ADR 0011/0013/0015) with `SampleFetcher`
 (`sample_fetcher.rb`) for `CLAUDE.md`. Task order: the guards (name, `vendor/submodules`, existing
-ATOM, `--gem-host`, non-interactive fields), metadata, `--with` dependencies, `rails plugin new`,
+ATOM, `--gem-host`, non-interactive fields), metadata, `--with` dependencies, the `CLAUDE.md` read
+(into memory, since 3.21.0), `rails plugin new` (by absolute path),
 the Dummy app's database and host pieces, scaffold directories and files, locales, removal of
 Rails' CI/style files, CI callers, lint files, Behaviour inventory, JUnit report, Rakefile, Gemfile,
-gemspec, lint preparation and autocorrect, `CLAUDE.md`, `git init` + commit, host Gemfile entry.
+gemspec, lint preparation and autocorrect, `CLAUDE.md` written, `git init` + commit, host Gemfile entry.
 Shell-outs: `bundle exec rails plugin new`, `bundle exec rubocop -A`, `git init/add/commit`, all
 with the name and the free-text author/email Shellwords-escaped. Callers: the extension's
 `createATOM.js` (from the host root, always `--non-interactive` with every field, `--with` from
@@ -437,23 +438,23 @@ suite does) and in a Dummy-app-shaped host with `bin/rails`.
 | id | risk | status | test |
 | --- | --- | --- | --- |
 | GEN-036 | host contract | confirmed | `test/generators/thecore/exit_status_test.rb` |
-| GEN-037 | other | confirmed | |
-| GEN-038 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-039 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-040 | host contract | disputed: [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41) | |
-| GEN-041 | host contract | confirmed | |
-| GEN-042 | data integrity | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-043 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-044 | other | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-045 | security | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-046 | security | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-047 | security | disputed: [#43](https://github.com/gabrieletassoni/thecore_generators/issues/43) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-048 | other | disputed: [#42](https://github.com/gabrieletassoni/thecore_generators/issues/42) | |
-| GEN-049 | other | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-050 | external integrations | disputed: [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-051 | security | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-052 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-053 | other | disputed: [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-037 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-038 | host contract | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-039 | host contract | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-040 | host contract | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-041 | host contract | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-042 | data integrity | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-043 | host contract | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-044 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-045 | security | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-046 | security | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-047 | security | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-048 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-049 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-050 | external integrations | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-051 | security | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-052 | host contract | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-053 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
 
 **GEN-036 Guards run before anything is written.** Given a host root, then, in this order and each
 writing nothing: a name not matching `/\A[a-z][a-z0-9_-]*\z/` (`'bad name'`) prints
@@ -468,7 +469,8 @@ every one exits 1. Fixed in 3.21.0 (#32): before it, every guard exited 0.
 
 **GEN-037 Names are underscored.** Given `thecore:atom my-atom`, then the ATOM is
 `vendor/submodules/my_atom`, gem `my_atom`, and the host Gemfile gets
-`gem "my_atom", path: "vendor/submodules/my_atom"`.
+`gem "my_atom", path: "vendor/submodules/my_atom"`; the generator's help says so ("NAME is
+underscored, as Rails does: my-atom becomes vendor/submodules/my_atom and the gem my_atom.").
 
 **GEN-038 Non-interactive when told or when there is no TTY.** Given `--non-interactive`, or stdin
 or stdout not a TTY, then no prompt is shown, the five fields come only from the options and the
@@ -488,12 +490,15 @@ both before `rails plugin new`. Names are split on `,`, stripped, de-duplicated;
 A dependency the host resolves from a gem server other than rubygems.org adds
 `source "<server>" do` / `  gem "<name>"` / `end` to the ATOM's Gemfile.
 
-**GEN-040 The engine is created with rails plugin new.** *Today*: Given a destination with no `bin/rails`
-above `vendor/submodules`, then it runs, from `vendor/submodules`,
-`bundle exec rails plugin new <name> -fG --skip-gemfile-entry --skip-hotwire --full --database=postgresql --skip-ci`
-(abort on failure). Given a host with a standard `bin/rails`, the same command is executed by the
-host's `bin/rails` from the host root: the engine lands in `<host>/<name>/` and the run stops at
-`The file <host>/vendor/submodules/<name>/test/dummy/config/boot.rb does not appear to exist`, exit 0. *Intended* (maintainer, 2026-12-13, [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41)): `rails plugin new` gets the ATOM's absolute path and lands in `vendor/submodules/<name>` from any working directory; an end-to-end test runs from a host with `bin/rails`.
+**GEN-040 The engine is created with rails plugin new, by absolute path.** Given any working
+directory, then it runs, from `vendor/submodules`,
+`bundle exec rails plugin new <app>/vendor/submodules/<name> -fG --skip-gemfile-entry --skip-hotwire --full --database=postgresql --skip-ci`
+(abort on failure). Given a host with a standard `bin/rails` (railties' `exe/rails` then delegates
+to it, from the host root), the engine still lands in `vendor/submodules/<name>` with its Dummy app,
+nothing in `<host>/<name>`, and the generator writes the gemspec's licence line and `MIT-LICENSE`
+that Rails leaves out inside an application. Fixed in 3.21.0 (#41): before it, from a host with
+`bin/rails` the engine landed in `<host>/<name>/` and the run stopped at
+`The file <host>/vendor/submodules/<name>/test/dummy/config/boot.rb does not appear to exist`.
 
 **GEN-041 The Dummy app's host pieces follow the dependencies.** Given no `--with`, then the Dummy
 app gets only the PostgreSQL `database.yml` (host `ENV.fetch("PGHOST", "db")`, port 5432, user and
@@ -534,11 +539,13 @@ Gemfile is `source "https://rubygems.org"`, `gemspec`, `gem "pg"`, `gem "minites
 **GEN-045 Gemspec and licence.** Given `--gem-host=https://Gems.Example.com/`, then the host is
 normalised to `gems.example.com` and the gemspec has the Rails line `'>= 8.1', '< 8.2'`,
 `required_ruby_version = '>= 3.3'`, authors/email/homepage/summary/description from the options as
-escaped string literals (`--summary='… #{x}'` → `"… \#{x}"`, no interpolation),
+escaped string literals, written as given (`--summary='Sum \0 with "q" #{x}'` and
+`--author='A \1 "B"'` load back unchanged: no interpolation, no backreference),
 `license = 'LicenseRef-Bancolini-Proprietary'`, `allowed_push_host = 'https://gems.example.com'`,
 `source_code_uri = spec.homepage`, `changelog_uri` on `release/3`; `MIT-LICENSE` is deleted and
 dropped from `spec.files`. With the default `rubygems.org` (or `RubyGems.org`): `license = 'MIT'`,
-`allowed_push_host = 'https://rubygems.org'` and `MIT-LICENSE` names `Copyright <year> <author>`.
+`allowed_push_host = 'https://rubygems.org'` and `MIT-LICENSE` is Rails' MIT text under
+`Copyright <year> <author>`.
 
 **GEN-046 CI callers of the ATOM CI line.** Given a successful run, then
 `.github/workflows/gempush.yml` (`name: ATOM CI`) triggers on `push`, `pull_request` to
@@ -550,17 +557,19 @@ and one job `uses: gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci
 and `…/ci/gitlab/atom-ci.yml` with `ATOM_CI_PUBLISH_TARGET` `rubygems` or `https://gems.example.com/`.
 No licence gate input (report-only).
 
-**GEN-047 Lint and ignore files.** *Today*: Given a successful run, then `.rubocop.yml` inherits
+**GEN-047 Lint and ignore files.** Given a successful run, then `.rubocop.yml` inherits
 `https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/rubocop.yml` and disables
 `Gemspec/RequireMFA`, `.rubocop` is `--ignore-parent-exclusion`, and `.gitignore` lists
 `Gemfile.lock`, `.rubocop-https*`, `/.atom-ci/`, `Gemfile.atom-ci*`, `/sbom/`, `/licences/`,
 `/coverage/`, `/.bundle/`, `/pkg/`, `*.gem`, `/tmp/`, `/log/*.log`, `/test/dummy/db/*.sqlite3`,
-`/test/dummy/log/*.log`, `/test/dummy/storage/`, `/test/dummy/tmp/` (no `.env*`, no `*.key`). *Intended* (maintainer, 2026-12-13, [#43](https://github.com/gabrieletassoni/thecore_generators/issues/43)): `.gitignore` also lists `/.env*` and `/test/dummy/config/*.key`.
+`/test/dummy/log/*.log`, `/test/dummy/storage/`, `/test/dummy/tmp/`, `/.env*` and
+`/test/dummy/config/*.key`. Fixed in 3.21.0 (#43): before it, no `.env*` or `*.key` entry.
 
-**GEN-048 Free text in generated Ruby.** *Today*: Given `--summary='Sum \0 with "q" #{x}'`, then
-`lib/probe_atom.rb` gets the comment `# Sum module ProbeAtom with "q" #{x}` above `module ProbeAtom`
-(whitespace runs collapsed to one space, `\0` expanded to the matched `module ProbeAtom`); the
-empty engine route block gets `# This ATOM's routes.`. *Intended* (maintainer, 2026-12-13, [#42](https://github.com/gabrieletassoni/thecore_generators/issues/42)): the block form of `gsub_file`: the text is written as given.
+**GEN-048 Free text in generated Ruby is written as given.** Given `--summary='Sum \0 with "q" #{x}'`,
+then `lib/<name>.rb` gets the comment `# Sum \0 with "q" #{x}` above `module <ClassName>`
+(whitespace runs collapsed to one space); the empty engine route block gets `# This ATOM's routes.`;
+the author goes into `MIT-LICENSE` the same way. Fixed in 3.21.0 (#42): before it, the text was a
+`gsub_file` replacement string, so `\0` became the matched `module <ClassName>`.
 
 **GEN-049 Lint autocorrect with the host's rubocop.** Given `rubocop` and `rubocop-rails` in the
 running bundle, then `BUNDLE_GEMFILE=<running Gemfile> bundle exec rubocop -A --format quiet` runs in
@@ -568,11 +577,14 @@ the ATOM (`36 files inspected, 186 offenses detected, 186 offenses corrected`); 
 print a yellow `lint` status. Without them it prints
 `rubocop and rubocop-rails are not in this app's bundle: run \`rubocop -A\` in vendor/submodules/<name> before the first push (the ATOM CI line lints every push)`.
 
-**GEN-050 CLAUDE.md from thecore samples.** *Today*: Given `THECORE_SAMPLES_SOURCE` unset or blank, then
-`CLAUDE.md` is fetched from
+**GEN-050 CLAUDE.md from thecore samples, fetched first.** Given `THECORE_SAMPLES_SOURCE` unset or
+blank, then `CLAUDE.md` is read from
 `https://raw.githubusercontent.com/gabrieletassoni/thecore/master/samples/ATOM_CLAUDE.md`
-(a trailing `/` on the variable is tolerated; a non-http value is a local directory). A failure
-aborts (SystemExit) with `Failed to fetch ATOM_CLAUDE.md from <source> (<class>: <message>) -- aborting the thecore:atom generator. Set THECORE_SAMPLES_SOURCE to override the source. If this left a partially-generated directory behind, remove it before retrying.` *Intended* (maintainer, 2026-12-13, [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41)): the fetch happens before anything is written, and the message no longer mentions a partial directory.
+(a trailing `/` on the variable is dropped; a non-http value is a local directory) before
+`rails plugin new`, and written into the ATOM later. A failure aborts (exit 1) with
+`Failed to fetch ATOM_CLAUDE.md from <source> (<class>: <message>) -- aborting the thecore:atom generator before it wrote anything. Set THECORE_SAMPLES_SOURCE to override the source.`
+Fixed in 3.21.0 (#41): before it, the fetch ran after every file edit and the message warned of a
+partially-generated directory.
 
 **GEN-051 Local git repository with escaped identity.** Given `--author='A \1 "B"' --email=a@b`,
 then it runs `git init -q -b release/3`, `git add -A` and
@@ -587,10 +599,13 @@ gem line inside the private `source` block when `--gem-host` is set). A failed c
 given an existing `gem "probe_atom"…` line it prints
 `skip  Gemfile already declares 'probe_atom' - not adding a second entry`.
 
-**GEN-053 A late failure leaves the ATOM half-made.** *Today*: Given a failure after `rails plugin new`
-(the `CLAUDE.md` fetch, or GEN-040's missing `boot.rb`), then the partial
-`vendor/submodules/<name>` stays and a retry with the same name is refused by GEN-036's
-"already exists" guard until it is removed by hand. *Intended* (maintainer, 2026-12-13, [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41)): `CLAUDE.md` is fetched into memory before `rails plugin new`, so its failure creates nothing.
+**GEN-053 A CLAUDE.md failure creates nothing.** Given `THECORE_SAMPLES_SOURCE` pointing where
+`ATOM_CLAUDE.md` can't be read, when `thecore:atom tcp_debugger --non-interactive …`, then it aborts
+(exit 1) with nothing under `vendor/submodules` and the host Gemfile unchanged, so a retry with the
+same name works. A failure of `rails plugin new` itself, or later, still leaves the partial
+`vendor/submodules/<name>`, which GEN-036's "already exists" guard refuses until it is removed by
+hand. Fixed in 3.21.0 (#41): before it, the `CLAUDE.md` fetch ran last and its failure left the
+half-made ATOM behind.
 
 ## check_practices
 

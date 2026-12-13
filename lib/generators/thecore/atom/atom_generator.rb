@@ -34,6 +34,10 @@ module Thecore
     class AtomGenerator < Rails::Generators::NamedBase
       extend Thecore::Generators::ExitOnFailure
 
+      desc "Creates a Thecore ATOM in vendor/submodules/NAME: an engine on the ATOM CI line, its Dummy app on " \
+        "PostgreSQL, CLAUDE.md, a local git repository on release/3 and a path entry in this app's Gemfile. NAME " \
+        "is underscored, as Rails does: my-atom becomes vendor/submodules/my_atom and the gem my_atom."
+
       class_option :non_interactive, type: :boolean, default: false,
         desc: "Skip all interactive prompts; every required value must be supplied " \
               "via --summary/--description/--author/--email/--url, and the Thecore " \
@@ -110,6 +114,29 @@ module Thecore
         # ]
       RUBY
 
+      # The MIT licence text of Rails' plugin template (railties' MIT-LICENSE.tt), below its
+      # copyright line.
+      MIT_LICENCE_BODY = <<~TEXT.freeze
+        Permission is hereby granted, free of charge, to any person obtaining
+        a copy of this software and associated documentation files (the
+        "Software"), to deal in the Software without restriction, including
+        without limitation the rights to use, copy, modify, merge, publish,
+        distribute, sublicense, and/or sell copies of the Software, and to
+        permit persons to whom the Software is furnished to do so, subject to
+        the following conditions:
+
+        The above copyright notice and this permission notice shall be
+        included in all copies or substantial portions of the Software.
+
+        THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+        EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+        MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+        NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+        LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+        OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+        WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+      TEXT
+
       # Same file as the base ATOMs' test/support/junit_report.rb (private ticket 6088 in myapp-acme).
       JUNIT_REPORT_CONTENT = <<~RUBY
         # JUnit XML report for CI, kept with every published version as its test evidence.
@@ -167,6 +194,9 @@ module Thecore
         /test/dummy/log/*.log
         /test/dummy/storage/
         /test/dummy/tmp/
+        # Secrets never go in an ATOM (thecore_generators#43)
+        /.env*
+        /test/dummy/config/*.key
       GITIGNORE
 
       DUMMY_ABILITY_CONTENT = <<~RUBY
@@ -318,6 +348,14 @@ module Thecore
           end
       end
 
+      # The ATOM's CLAUDE.md, fetched into memory before anything is written (thecore_generators#41,
+      # GEN-053): a fetch failure aborts with nothing to clean up. Written by #fetch_claude_md.
+      def prefetch_claude_md
+        @claude_md = Thecore::Generators::SampleFetcher.read_thecore_sample(
+          self, "ATOM_CLAUDE.md", label: "the thecore:atom generator before it wrote anything"
+        )
+      end
+
       # Faithful to createATOM.js's own `rails plugin new "<path>" -fG
       # --skip-gemfile-entry --skip-hotwire --full` invocation, cwd'd to
       # vendor/submodules (via #inside, which - unlike file-writing actions below -
@@ -335,9 +373,14 @@ module Thecore
       # Postgres-specific code must be tested on it (the default dummy app is SQLite); and
       # `--skip-ci`, because Thecore writes its own CI (#create_ci_files) and a second,
       # SQLite-based GitHub workflow plus dependabot.yml would be a pipeline nobody maintains.
+      #
+      # The path is absolute (thecore_generators#41, GEN-040): in a host app with a standard
+      # bin/rails, railties' exe/rails delegates `rails plugin new` to that bin/rails, which runs
+      # from the host root, so a relative name created the engine at `<host>/<name>`.
       def create_rails_engine
+        atom_path = File.join(destination_root, atom_root) # before #inside moves destination_root
         inside("vendor/submodules") do
-          run("bundle exec rails plugin new #{Shellwords.escape(file_name)} " \
+          run("bundle exec rails plugin new #{Shellwords.escape(atom_path)} " \
                 "-fG --skip-gemfile-entry --skip-hotwire --full --database=postgresql --skip-ci",
             abort_on_failure: true)
         end
@@ -549,20 +592,28 @@ module Thecore
         ]
         dependencies += @dependencies.map { |name, requirement| "  spec.add_dependency #{name.inspect}, #{requirement.inspect}" }
         content = content.sub(/^\s*spec\.add_dependency\s+["']rails["'].*$/) { dependencies.join("\n") }
-        # The Ruby of the ATOM CI line (ci/versions.yml).
-        content = content.sub(/^(\s*spec\.license\s*=.*)$/) { "#{Regexp.last_match(1)}\n  spec.required_ruby_version = \">= 3.3\"" }
-        content = content.sub(/^\s*spec\.authors\s*=.*$/, "  spec.authors     = [#{@author.to_s.inspect}]")
-        content = content.sub(/^\s*spec\.email\s*=.*$/, "  spec.email       = [#{@email.to_s.inspect}]")
-        content = content.sub(/^\s*spec\.homepage\s*=.*$/, "  spec.homepage    = #{@url.to_s.inspect}")
-        content = content.sub(/^\s*spec\.summary\s*=.*$/, "  spec.summary     = #{@summary.to_s.inspect}")
-        content = content.sub(/^\s*spec\.description\s*=.*$/, "  spec.description = #{@description.to_s.inspect}")
-        content = content.sub(/^\s*spec\.license\s*=.*$/, "  spec.license     = #{licence.inspect}")
-        content = content.sub(/^\s*spec\.metadata\["allowed_push_host"\]\s*=.*$/,
-          "  spec.metadata[\"allowed_push_host\"] = \"https://#{gem_host}\"")
-        content = content.sub(/^\s*spec\.metadata\["source_code_uri"\]\s*=.*$/,
-          '  spec.metadata["source_code_uri"] = spec.homepage')
-        content = content.sub(/^\s*spec\.metadata\["changelog_uri"\]\s*=.*$/,
-          '  spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/release/3/CHANGELOG.md"')
+        # Rails writes no licence line when `rails plugin new` runs inside an application (from a
+        # host's bin/rails, thecore_generators#41): it goes after the description either way.
+        content = content.sub(/^\s*spec\.license\s*=.*\n/, "")
+        # Block forms throughout: the free text is written as given, never as a replacement
+        # pattern (`\1` in an author name, thecore_generators#42).
+        {
+          "authors" => "  spec.authors     = [#{@author.to_s.inspect}]",
+          "email" => "  spec.email       = [#{@email.to_s.inspect}]",
+          "homepage" => "  spec.homepage    = #{@url.to_s.inspect}",
+          "summary" => "  spec.summary     = #{@summary.to_s.inspect}",
+          "description" => "  spec.description = #{@description.to_s.inspect}\n  spec.license     = #{licence.inspect}\n" \
+                           "  # The Ruby of the ATOM CI line (ci/versions.yml).\n  spec.required_ruby_version = \">= 3.3\"",
+        }.each { |field, line| content = content.sub(/^\s*spec\.#{field}\s*=.*$/) { line } }
+        content = content.sub(/^\s*spec\.metadata\["allowed_push_host"\]\s*=.*$/) do
+          "  spec.metadata[\"allowed_push_host\"] = \"https://#{gem_host}\""
+        end
+        content = content.sub(/^\s*spec\.metadata\["source_code_uri"\]\s*=.*$/) do
+          '  spec.metadata["source_code_uri"] = spec.homepage'
+        end
+        content = content.sub(/^\s*spec\.metadata\["changelog_uri"\]\s*=.*$/) do
+          '  spec.metadata["changelog_uri"] = "#{spec.homepage}/blob/release/3/CHANGELOG.md"'
+        end
         content = content.sub(/, "MIT-LICENSE"/, "") unless rubygems_host?
 
         create_file gemspec_path, content, force: true
@@ -571,9 +622,13 @@ module Thecore
 
       # What rubocop can't autocorrect in Rails' plugin templates (the line's lint blocks from the
       # first push): a documented top-level module, and an engine route block that isn't empty.
+      # The block form of gsub_file writes the free text as given: a replacement string would expand
+      # backreferences such as `\0` (thecore_generators#42, GEN-048).
       def prepare_sources_for_lint
-        gsub_file File.join(atom_root, "lib", "#{file_name}.rb"), /^module #{class_name}$/,
-          "# #{@summary.to_s.gsub(/\s+/, " ")}\nmodule #{class_name}"
+        summary = @summary.to_s.gsub(/\s+/, " ")
+        gsub_file(File.join(atom_root, "lib", "#{file_name}.rb"), /^module #{class_name}$/) do
+          "# #{summary}\nmodule #{class_name}"
+        end
         gsub_file File.join(atom_root, "config/routes.rb"), /\.routes\.draw do\nend/,
           ".routes.draw do\n  # This ATOM's routes.\nend"
       end
@@ -597,28 +652,10 @@ module Thecore
           "(the ATOM CI line lints every push)", :yellow
       end
 
-      # Completes this generator's scope (thecore_generators#22, ADR 0006): fetches
-      # thecore's own samples/ATOM_CLAUDE.md and writes it as the new ATOM's
-      # CLAUDE.md, via the shared Thecore::Generators::SampleFetcher - the same
-      # THECORE_SAMPLES_SOURCE mechanism the App template's own (separate, still
-      # independent - see sample_fetcher.rb's own header for why) asset fetch
-      # already established.
-      #
-      # A fetch failure here raises SystemExit (via Kernel#abort), not Thor::Error
-      # like every guard method above - a deliberate inconsistency, not an
-      # oversight: it matches the App template's own established convention for
-      # this exact class of failure (an external, this-run-only fetch, as opposed
-      # to a validation the generator could have caught before doing any real
-      # work), and the ticket's own acceptance criteria asks for "fail-fast abort,"
-      # not a Thor::Error. A failure here does leave the partially-generated
-      # vendor/submodules/<name> directory behind (rails plugin new/the Gemfile/
-      # gemspec edits already succeeded) - #ensure_atom_does_not_already_exist!
-      # then refuses a same-named retry until it's removed by hand; the abort
-      # message says so.
+      # Writes the ATOM's CLAUDE.md from thecore's samples/ATOM_CLAUDE.md (thecore_generators#22, ADR
+      # 0006), fetched by #prefetch_claude_md before `rails plugin new` (thecore_generators#41).
       def fetch_claude_md
-        Thecore::Generators::SampleFetcher.fetch_thecore_sample(
-          self, "ATOM_CLAUDE.md", File.join(atom_root, "CLAUDE.md"), label: "the thecore:atom generator"
-        )
+        create_file File.join(atom_root, "CLAUDE.md"), @claude_md, force: true
       end
 
       # `-fG` (`rails plugin new`'s own force+skip-git flags) means no git repo and no
@@ -777,10 +814,12 @@ module Thecore
 
       # MIT-LICENSE names the ATOM's author (Rails writes the git user's name). A proprietary gem
       # has no MIT licence file.
+      # Written whole: `rails plugin new` run from a host's bin/rails writes no MIT-LICENSE
+      # (thecore_generators#41); the author is written as given (#42).
       def write_licence_file
         path = File.join(atom_root, "MIT-LICENSE")
         if rubygems_host?
-          gsub_file path, /^Copyright .*$/, "Copyright #{Time.now.year} #{@author}"
+          create_file path, "Copyright #{Time.now.year} #{@author}\n\n#{MIT_LICENCE_BODY}", force: true
         else
           remove_file path
         end

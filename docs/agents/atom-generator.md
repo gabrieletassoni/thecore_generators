@@ -41,6 +41,17 @@ under that app's own Gemfile either way (`vendor/submodules` is a subdirectory o
 land on the same place) — but it makes gem resolution explicit rather than incidental, and it's
 what makes the generator's own test suite tractable at all (see below).
 
+**The engine path is absolute** (thecore_generators#41): in a host with a standard `bin/rails`
+(every real host, and the VS Code extension's Create ATOM runs exactly there), railties'
+`exe/rails` delegates `rails plugin new` to that `bin/rails`, which runs from the host root, so a
+bare `<name>` created the engine at `<host>/<name>`. `create_rails_engine` passes
+`File.join(destination_root, "vendor/submodules/<name>")`, computed before `inside` moves
+`destination_root`. Inside an application Rails also leaves out `MIT-LICENSE` and the gemspec's
+`spec.license` line: `setup_gemspec` writes the licence line (after the description) and
+`write_licence_file` writes the whole `MIT-LICENSE` (`MIT_LICENCE_BODY`, Rails' own text) itself.
+Every substitution of free text (author, summary, description, URL) uses the block form of
+`sub`/`gsub_file`, so `\0`/`\1` in the text are written as given (thecore_generators#42).
+
 **A minimal ATOM on the ATOM test standard** (thecore_generators#30, ADR 0012 in `thecore`, which
 partially supersedes ADR 0006). The generated ATOM depends only on what its author asks for, and
 its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
@@ -102,7 +113,8 @@ its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
   line publishes with an API key, which an MFA-required gem refuses without a one-time password),
   `.rubocop` with `--ignore-parent-exclusion`, and `.gitignore` (`GITIGNORE_CONTENT`:
   `Gemfile.lock`, `.rubocop-https*`, the files the line's scripts write locally, build and dummy
-  runtime files; `rails plugin new -G` writes none). No `config/brakeman.ignore` or
+  runtime files, `/.env*` and `/test/dummy/config/*.key` (thecore_generators#43); `rails plugin
+  new -G` writes none). No `config/brakeman.ignore` or
   `.bundler-audit.yml`: they are added only when a finding is accepted.
 - **Lint-clean output**: Rails' templates follow its omakase style (double quotes, spaces inside
   array brackets, no frozen-string comment), about 140 offences against the line's base.
@@ -182,14 +194,13 @@ reproduced directly against this very host app's own `vendor/submodules/myapp`**
   `vendor/submodules` directory are two independent pieces of state that could in principle
   drift apart (e.g. a submodule removed by hand without touching the Gemfile).
 
-**`fetch_claude_md`** (thecore_generators#22) — completes this generator's scope by fetching
-`thecore`'s own `samples/ATOM_CLAUDE.md` and writing it as the new ATOM's `CLAUDE.md`, via
-`Thecore::Generators::SampleFetcher.fetch_thecore_sample` (`lib/generators/thecore/sample_fetcher.rb`)
-— a shared module (same env var, `THECORE_SAMPLES_SOURCE`; same http(s)-vs-local-directory
-branching via `get`/`File.read`, now trailing-slash-tolerant on the http(s) branch; same
-`nil?`/`empty?` blank-safety, not bare `||`; same `force: true`; same fail-fast `abort` naming
-the file/source/underlying error, plus a hint to remove a partially-generated ATOM directory
-before retrying).
+**`prefetch_claude_md` / `fetch_claude_md`** (thecore_generators#22, #41) — `prefetch_claude_md`
+reads `thecore`'s `samples/ATOM_CLAUDE.md` into memory right after the guards and the dependency
+question, **before** `rails plugin new`, via `Thecore::Generators::SampleFetcher.read_thecore_sample`
+(`lib/generators/thecore/sample_fetcher.rb`: `THECORE_SAMPLES_SOURCE`, http(s) via open-uri or a
+local directory, blank-safe, trailing `/` dropped); a failure aborts (exit 1) naming the
+file/source/error, with nothing written. `fetch_claude_md` writes it as the ATOM's `CLAUDE.md`
+later in the run.
 
 This module is **not** shared with `lib/templates/app_template.rb`'s own, separately-maintained
 `fetch_thecore_sample` for the App template, even though the two were byte-for-byte identical
@@ -268,13 +279,14 @@ plumbing, since `Thor::Actions#run`'s `system` call inherits the parent process'
 default. `setup` also writes a minimal stub `Gemfile` at `destination_root` (a real host app
 always has one; `Rails::Generators::Actions#gem`'s own `append_file_with_newline` call in
 `add_gem_to_host_gemfile` errors on a missing file otherwise) and pre-creates `vendor/submodules`
-(the generator's own first guard check requires it). Only 3 of the file's 15 tests (4 with
-`THECORE_REAL_SAMPLES_DIR` set) reach `create_rails_engine`'s real `rails plugin new` subprocess:
-the guard, `--gem-host` and `--with` rejection tests fail before it, and the prompt tests, the
-missing-rubocop test and the `CLAUDE.md`-fetch-failure test build an `AtomGenerator` instance
+(the generator's own first guard check requires it). Only 4 of the file's 19 tests (5 with
+`THECORE_REAL_SAMPLES_DIR` set) reach `create_rails_engine`'s real `rails plugin new` subprocess
+(the fourth runs it from a host-shaped directory with a standard `bin/rails`, in `Dir.tmpdir`, to
+prove the absolute path, GEN-040):
+the guard, `--gem-host`, `--with` rejection and `CLAUDE.md`-fetch-failure tests fail before it,
+and the prompt tests and the missing-rubocop test build an `AtomGenerator` instance
 directly and call the one method under test (`collect_dependencies` with `ask` and
-`TtyDetection.real_tty?` stubbed, `autocorrect_lint` with `Gem.loaded_specs` stubbed,
-`fetch_claude_md`), the same pattern `AssociationWiring`'s own test file established. The fast
+`TtyDetection.real_tty?` stubbed, `autocorrect_lint` with `Gem.loaded_specs` stubbed), the same pattern `AssociationWiring`'s own test file established. The fast
 `--with` tests use a hand-written host lockfile (`write_host_lockfile!`: thecore_backend_commons
 3.16.0 → thecore_auth_commons → devise, cancancan). The two end-to-end tests (no `--with`, and
 `--with=thecore_backend_commons` with a private `--gem-host`, whose host lockfile is this gem's own
