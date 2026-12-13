@@ -157,7 +157,8 @@ rails generate model Foo name:string --with-api-concern --with-admin-concern
 
 - `--with-api-concern` — scaffolds `app/models/concerns/api/foo.rb` (from
   `templates/api_concern.rb.tt`) and inserts `include Api::Foo` into the model's class body via
-  `insert_into_file` (matched against `after: /class Foo < .*\n/`).
+  `insert_into_file` (matched against the full class name, `after: /^class Admin::Foo < .*\n/` for a
+  namespaced model, thecore_generators#33).
 - `--with-admin-concern` — same for `app/models/concerns/rails_admin/foo.rb`/`RailsAdmin::Foo`.
 
 These templates are a **faithful Ruby port** of `addModel.js`'s previous `api_concern.rb`/

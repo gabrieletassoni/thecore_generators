@@ -141,4 +141,14 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
     assert_no_file "app/models/concerns/api/qux.rb"
     assert_migration "db/migrate/create_quxes.rb"
   end
+
+  test "GEN-005 a namespaced model gets its concern includes after the full class name" do
+    run_generator ["Admin::Widget", "name:string", "--with-api-concern", "--with-admin-concern"]
+
+    assert_file "app/models/concerns/api/admin/widget.rb", /module Api::Admin::Widget/
+    assert_file "app/models/concerns/rails_admin/admin/widget.rb", /module RailsAdmin::Admin::Widget/
+    assert_file "app/models/admin/widget.rb" do |content|
+      assert_match(/^class Admin::Widget < ApplicationRecord\n  include Api::Admin::Widget\n  include RailsAdmin::Admin::Widget\n/, content)
+    end
+  end
 end
