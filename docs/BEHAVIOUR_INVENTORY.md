@@ -711,27 +711,28 @@ scripts that `thecore` `samples/devcontainer/` copies. Probed with `rails new my
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-062 | host contract | disputed: [#48](https://github.com/gabrieletassoni/thecore_generators/issues/48) | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-063 | host contract | confirmed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-064 | host contract | confirmed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-065 | security | disputed: [#46](https://github.com/gabrieletassoni/thecore_generators/issues/46) | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-066 | security | confirmed | |
-| GEN-067 | data integrity | confirmed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-068 | host contract | confirmed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-069 | other | disputed: [#47](https://github.com/gabrieletassoni/thecore_generators/issues/47) | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-070 | host contract | confirmed | existing, not id-named: `test/templates/app_template_test.rb` (S3, opt-in) |
+| GEN-062 | host contract | confirmed | `test/templates/app_template_test.rb` |
+| GEN-063 | host contract | confirmed | `test/templates/app_template_test.rb` |
+| GEN-064 | host contract | confirmed | `test/templates/app_template_test.rb` |
+| GEN-065 | security | confirmed | `test/templates/app_template_test.rb` |
+| GEN-066 | security | confirmed | `test/templates/app_template_test.rb` |
+| GEN-067 | data integrity | confirmed | `test/templates/app_template_test.rb` |
+| GEN-068 | host contract | confirmed | `test/templates/app_template_test.rb` |
+| GEN-069 | other | confirmed | `test/templates/app_template_test.rb` |
+| GEN-070 | host contract | confirmed | `test/templates/app_template_test.rb` |
 
-**GEN-062 Gemfile stack.** *Today*: Given `rails new myapp … -m <template>`, then the Gemfile ends with
+**GEN-062 Gemfile stack.** Given `rails new myapp … -m <template>`, then the Gemfile ends with
 `gem "devise"`, `gem "cancancan"`, `gem "rails_admin"`, `gem "sassc-rails"`,
 `gem "model_driven_api", "~> 3.13", ">= 3.13.2"`, `gem "thecore_ui_rails_admin", "~> 3.8", ">= 3.8.7"`,
 `gem "thecore_backend_commons", "~> 3.16"`, `gem "thecore_background_jobs", "~> 3.3"`,
 `gem "thecore_auth_commons", "~> 3.6", ">= 3.6.3"`, `gem "rails-erd", group: :development`,
-`gem "thecore_generators", "~> 3.13", group: :development`, then the commented optional ATOMs
+`gem "thecore_generators", "~> 3.19", group: :development`, then the commented optional ATOMs
 (`thecore_print_commons`, `thecore_tcp_debug`, `thecore_download_documents`,
 `thecore_dataentry_commons`); Rails' lines become `gem "rails", "~> 8.1.4", ">= 8.1.4.1"` and
 `gem "puma", ">= 7.2.1"`, and `propshaft` becomes `gem "sprockets-rails"` (layout
 `stylesheet_link_tag "application"`, `app/assets/config/manifest.js` written). No `solid_cache`,
-`solid_queue`, `solid_cable`, `kamal` or `thruster` line remains. *Intended* (maintainer, 2026-12-13, [#48](https://github.com/gabrieletassoni/thecore_generators/issues/48)): `gem "thecore_generators", "~> 3.19", group: :development`.
+`solid_queue`, `solid_cable`, `kamal` or `thruster` line remains. Fixed in 3.21.0 (#48): before it,
+`thecore_generators` was `~> 3.13`.
 
 **GEN-063 Rails 8 defaults removed.** Given the same run, then there is no root `Dockerfile`,
 `bin/docker-entrypoint`, `bin/thrust` or `config/deploy.yml`; the production section of
@@ -747,8 +748,10 @@ explanatory text.
 `production: adapter: solid_cable, polling_interval: 0.1.seconds, message_retention: 1.day`
 (byte-identical to thecore_backend_commons' installer template).
 
-**GEN-065 Samples from thecore.** *Today*: Given `THECORE_SAMPLES_SOURCE` unset or blank, then it fetches,
-with `force: true`, from `https://raw.githubusercontent.com/gabrieletassoni/thecore/master/samples/`:
+**GEN-065 Samples from a pinned thecore tag.** Given `THECORE_SAMPLES_SOURCE` unset or blank, then
+it fetches, with `force: true`, from
+`https://raw.githubusercontent.com/gabrieletassoni/thecore/<THECORE_SAMPLES_REF>/samples/`, the tag
+pinned in the template (`samples-2026-12-13`, which exists in gabrieletassoni/thecore):
 `.devcontainer/` `devcontainer.json`, `docker-compose.yml`, `Dockerfile`, `create-db-user.sql`,
 `link-host-home.sh`, `check-plugins.sh`, `heal-stale-containers.sh`, `github-accounts.sh`,
 `docker-socket-gid.sh`, `.gitignore`, `ldap-users.ldif` (the five `.sh` set to `0755`), then
@@ -756,7 +759,10 @@ with `force: true`, from `https://raw.githubusercontent.com/gabrieletassoni/thec
 `script/security_summary.rb`, `test/script/security_summary_test.rb`,
 `test/application_system_test_case.rb`, `test/system/sign_in_test.rb`, `CLAUDE.md`, `AGENTS.md`,
 `docs/agents/{issue-tracker,triage-labels,domain}.md`. A non-http value is a local directory; a
-failed fetch aborts with `Failed to fetch <file> from <source> (<class>: <message>) -- aborting the app template. Set THECORE_SAMPLES_SOURCE to override the source.` *Intended* (maintainer, 2026-12-13, [#46](https://github.com/gabrieletassoni/thecore_generators/issues/46)): samples come from a thecore tag pinned in the template; a trailing `/` on `THECORE_SAMPLES_SOURCE` is stripped.
+trailing `/` on the variable is dropped (`http://host/samples/` requests `/samples/CLAUDE.md`); a
+failed fetch aborts with `Failed to fetch <file> from <source> (<class>: <message>) -- aborting the app template. Set THECORE_SAMPLES_SOURCE to override the source.`
+Fixed in 3.21.0 (#46): before it, the default was thecore's moving `master` and a trailing `/`
+requested `samples//<file>`.
 
 **GEN-066 Ignore files.** Given the same run, then `.devcontainer/.gitignore` is `/.env` (the
 per-host docker socket gid), and the template writes no root `.gitignore`: with `--skip-git` (as
@@ -769,23 +775,25 @@ replaces its path with `/myapp_test`; skipped when `--skip-test` wrote no helper
 
 **GEN-068 Asset pipeline warning.** Given a `rails new` whose Gemfile has no `propshaft` line and
 `--asset-pipeline` other than `sprockets`, then a yellow warning says the template assumes
-`--asset-pipeline=sprockets` (read only).
+`--asset-pipeline=sprockets`.
 
-**GEN-069 Non-interactive switches.** *Today*: Given `THECORE_APP_TEMPLATE_NON_INTERACTIVE=1` and no
-`THECORE_APP_TEMPLATE_RUN_INSTALLERS`, then it aborts with
+**GEN-069 Non-interactive switches, checked first.** Given `THECORE_APP_TEMPLATE_NON_INTERACTIVE=1`
+and no `THECORE_APP_TEMPLATE_RUN_INSTALLERS`, then it aborts with
 `THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS is not -- set it to "true" or "false" …`,
-exit 1; with `RUN_INSTALLERS=maybe` it aborts with
-`THECORE_APP_TEMPLATE_RUN_INSTALLERS must be "true" or "false", got "maybe".`, exit 1; `true`/`false`
-(any case, stripped) decide without a prompt. In both abort cases every earlier write is already on
-disk. Without the first variable it asks
-`Run \`bundle install\` and the standard installer generators (…) now? (y/n)`. *Intended* (maintainer, 2026-12-13, [#47](https://github.com/gabrieletassoni/thecore_generators/issues/47)): the two variables are checked (and the question asked) before any write.
+exit 1; with `RUN_INSTALLERS=please` it aborts with
+`THECORE_APP_TEMPLATE_RUN_INSTALLERS must be "true" or "false", got "please".`, exit 1; `true`/`false`
+(any case, stripped) decide without a prompt. Both checks (and, without the first variable, the
+question `Run \`bundle install\` and the standard installer generators (…) now? (y/n)`) come before
+any write: an abort leaves `rails new`'s skeleton as Rails wrote it (its `propshaft` line and
+`Dockerfile`, no Thecore gem, no `.devcontainer/`). Fixed in 3.21.0 (#47): before it, the abort
+came after the Gemfile edits, the removed files and every sample were written.
 
 **GEN-070 Installer chain.** Given installers on, then after the bundle it runs, aborting on the
 first failure: `bundle install`, `devise:install --orm=active_record`, a commented
 `# mount RailsAdmin::Engine -- already mounted by thecore_ui_rails_admin's own engine routes …` route
 then `rails_admin:install app --asset=sprockets`, `active_storage:install`, `action_text:install`,
 `bundle install`, `action_mailbox:install`, `erd:install`, `thecore_backend_commons:install`,
-`thecore_background_jobs:install` (read only; the opt-in S3 test runs it).
+`thecore_background_jobs:install` (the opt-in S3 test, `THECORE_REAL_INSTALL=1`, runs it).
 
 ## Optional integrations
 

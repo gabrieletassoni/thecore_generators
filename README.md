@@ -315,8 +315,8 @@ with `--non-interactive`) for the same five fields `createATOM.js` always had, t
   the new ATOM's `CLAUDE.md`, via `Thecore::Generators::SampleFetcher` — a shared module using
   the exact same `THECORE_SAMPLES_SOURCE` override mechanism the App template's own asset fetch
   already established (`ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to `thecore`'s `master`
-  branch; http(s) fetched over the network, anything else read as a local directory; fails fast
-  with a clear message naming the file/source/error on failure).
+  branch; http(s) fetched over the network, anything else read as a local directory; read before
+  anything is written, so a failure aborts with a clear message and nothing to clean up).
 
 ### `rails generate thecore:collection_action NAME`
 
@@ -423,7 +423,7 @@ for the full design and why the two stay separate).
 
 - **Core Gemfile stack, active** — `devise`, `cancancan`, `rails_admin`, `sassc-rails`,
   `model_driven_api` (`>= 3.13.2`), `thecore_ui_rails_admin` (`>= 3.8.7`), `rails-erd`
-  (`:development`). `thecore_generators` itself is added too, `group: :development` — so the
+  (`:development`). `thecore_generators` itself is added too (`~> 3.19`), `group: :development` — so the
   generated app can immediately use every generator/task documented above without a manual
   Gemfile edit first.
 - **Security and runtime floors** — `thecore_backend_commons ~> 3.16` (Solid Cable),
@@ -462,7 +462,8 @@ for the full design and why the two stay separate).
   remote's host, GitHub or GitLab Issues; triage labels; domain docs). The fetch
   location is one overridable point,
   `ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to the raw GitHub URL for `thecore`'s `samples/`
-  on `master` (`thecore`'s actual default branch).
+  at the tag the template pins (`THECORE_SAMPLES_REF`, `samples-2026-12-13`; never the moving
+  `master`).
 - **Test-database rule** — the generated `test/test_helper.rb` replaces whatever database
   `DATABASE_URL` names with `<app>_test` before the app boots. The devcontainer's `DATABASE_URL`
   points at development, so running tests never touches development data.
@@ -481,7 +482,7 @@ for the full design and why the two stay separate).
 - **Non-interactive/unattended mode**: set `THECORE_APP_TEMPLATE_NON_INTERACTIVE` (any non-blank
   value) to bypass the installer-chain prompt above. When set, `THECORE_APP_TEMPLATE_RUN_INSTALLERS`
   (`"true"` or `"false"`) is required — the template aborts with a clear message if it's missing
-  or unrecognized, rather than guessing. Example:
+  or unrecognized, rather than guessing, before it writes anything. Example:
   ```bash
   THECORE_APP_TEMPLATE_NON_INTERACTIVE=1 THECORE_APP_TEMPLATE_RUN_INSTALLERS=true \
     rails _8.1.4.1_ new myapp --database=postgresql \
