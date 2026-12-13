@@ -28,6 +28,7 @@ namespace :thecore do
 
     puts(options[:json] ? Thecore::CheckPractices::Reporter.json(violations) : Thecore::CheckPractices::Reporter.text(violations))
 
-    exit(1) unless violations.empty?
+    # Warnings alone don't fail the run (thecore_generators#45): only a remaining error does.
+    exit(1) if violations.any? { |violation| violation.severity.to_s == "error" }
   end
 end

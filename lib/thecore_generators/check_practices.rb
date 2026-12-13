@@ -3,6 +3,7 @@ require "rails/generators"
 require "rails/generators/named_base"
 require "generators/thecore/workspace_context"
 require "generators/thecore/action_companion"
+require "generators/thecore/locale_files"
 require "generators/thecore/root_action/root_action_generator"
 require "generators/thecore/member_action/member_action_generator"
 require "generators/thecore/collection_action/collection_action_generator"
@@ -106,9 +107,17 @@ module Thecore
         @atom_name = atom_name
       end
 
+      # after_initialize.rb/assets.rb (and the locale files' readability) matter only to a root that
+      # has actions: they hold its require and precompile lines (thecore_generators#44).
       def run
         context_roots.flat_map do |root|
-          scaffold_file_violations(root) + model_violations(root) + action_violations(root)
+          base_dir = root == @app_root ? "config" : "lib"
+          actions = action_files(root, base_dir)
+          next model_violations(root) if actions.empty?
+
+          scaffold_file_violations(root) + model_violations(root) +
+            actions.flat_map { |kind, name| check_action(root, base_dir, kind, name) } +
+            unreadable_locale_violations(root)
         end
       end
 
@@ -203,18 +212,13 @@ module Thecore
 
       # --- Actions check (thecore_generators#14) ---
 
-      def action_violations(root)
-        base_dir = root == @app_root ? "config" : "lib"
+      # [[kind, action name], ...] of the action files in `<base_dir>/<kind>s/`.
+      def action_files(root, base_dir)
+        ACTION_KINDS.flat_map do |kind|
+          dir = File.join(root, base_dir, "#{kind}s")
+          next [] unless File.directory?(dir)
 
-        ACTION_KINDS.flat_map { |kind| action_kind_violations(root, base_dir, kind) }
-      end
-
-      def action_kind_violations(root, base_dir, kind)
-        dir = File.join(root, base_dir, "#{kind}s")
-        return [] unless File.directory?(dir)
-
-        Dir.children(dir).select { |f| f.end_with?(".rb") }.sort.flat_map do |file|
-          check_action(root, base_dir, kind, File.basename(file, ".rb"))
+          Dir.children(dir).select { |f| f.end_with?(".rb") }.sort.map { |file| [kind, File.basename(file, ".rb")] }
         end
       end
 
@@ -275,11 +279,13 @@ module Thecore
           )]
         end
 
+        # A warning (thecore_generators#44): hand-written companions legitimately differ from the
+        # starter templates the markers come from.
         content = File.read(full_path)
         markers.reject { |m| content.include?(m) }.map do |m|
           Violation.new(
             file: full_path, line: 0, message: "#{action_name}: #{code.tr("_", " ")} missing '#{m}' marker",
-            severity: :error, fixable: false, code: "#{code}_missing_marker"
+            severity: :warning, fixable: false, code: "#{code}_missing_marker"
           )
         end
       end
@@ -318,11 +324,18 @@ module Thecore
         end
       end
 
+      # Looked up the way the generators write it (Thecore::Generators::LocaleFiles): under every
+      # locale the file holds. A file that isn't plain YAML is reported once, by
+      # #unreadable_locale_violations.
       def check_single_locale_entry(root, locales_dir, file, action_name)
         path = File.join(locales_dir, file)
-        data = YAML.load_file(path) || {}
-        lang = data.size == 1 ? data.keys.first : File.basename(file, ".yml")
-        return [] if data.dig(lang, "admin", "actions", action_name)
+        data = begin
+          Thecore::Generators::LocaleFiles.load(File.read(path))
+        rescue Psych::Exception
+          return []
+        end
+        locales = Thecore::Generators::LocaleFiles.locales_of(data, file)
+        return [] if locales.all? { |locale| Thecore::Generators::LocaleFiles.entry?(data, locale, action_name) }
 
         title = action_name.split("_").map(&:capitalize).join(" ")
         # write_action_locale_entries! writes into every *.yml file already
@@ -334,6 +347,25 @@ module Thecore
           file: path, line: 0, message: "#{action_name}: missing locale entry in #{file}",
           severity: :warning, fixable: true, code: "missing_action_locale_entry", fix: fix
         )]
+      end
+
+      # One non-fixable warning per locale file that isn't plain YAML (aliases, dates): its action
+      # entries can't be checked, and the generators skip it (thecore_generators#38).
+      def unreadable_locale_violations(root)
+        locales_dir = File.join(root, "config", "locales")
+        return [] unless Dir.exist?(locales_dir)
+
+        Dir.children(locales_dir).select { |f| f.end_with?(".yml") }.sort.filter_map do |file|
+          path = File.join(locales_dir, file)
+          Thecore::Generators::LocaleFiles.load(File.read(path))
+          nil
+        rescue Psych::Exception => e
+          Violation.new(
+            file: path, line: 0,
+            message: "#{file} can't be read as plain YAML (#{e.class}): its action locale entries are not checked",
+            severity: :warning, fixable: false, code: "unreadable_locale_file"
+          )
+        end
       end
 
       # `--atom=NAME` is always resolved explicitly here (never left to

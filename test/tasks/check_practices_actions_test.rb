@@ -15,7 +15,7 @@ require "support/check_practices_fixtures"
 class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
   include CheckPracticesFixtures
 
-  test "reports missing action-file markers without offering a fix" do
+  test "GEN-058 reports missing action-file markers without offering a fix" do
     with_valid_scaffold_files!
     write_fixture("config/root_actions/broken_action.rb", "# not even a RailsAdmin action\n")
 
@@ -27,7 +27,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     assert violations.all? { |v| v["fixable"] == false }
   end
 
-  test "reports a missing companion view/JS/SCSS for a root action and --fix regenerates them via RootActionGenerator" do
+  test "GEN-058 reports a missing companion view/JS/SCSS for a root action and --fix regenerates them via RootActionGenerator" do
     with_valid_scaffold_files!
     register_action_fix_cleanup!
     write_fixture("config/root_actions/my_action.rb", <<~RUBY)
@@ -60,7 +60,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     refute_match(/my_action/, out_after)
   end
 
-  test "a companion view that exists but lost its markers is reported and left untouched by --fix" do
+  test "GEN-058 a companion view that exists but lost its markers is a warning, left untouched by --fix" do
     with_valid_scaffold_files!
     register_action_fix_cleanup!
     write_fixture("config/root_actions/my_action.rb", <<~RUBY)
@@ -74,14 +74,14 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     write_fixture("app/assets/stylesheets/rails_admin/actions/my_action.scss", "// hand-written\n")
 
     out = invoke_task
-    assert_match(/my_action: companion view missing 'stylesheet_link_tag' marker/, out)
+    assert_match(/\[WARNING\] my_action: companion view missing 'stylesheet_link_tag' marker/, out)
 
     invoke_task("--fix")
 
     assert_equal custom_view, File.read(File.join(DUMMY_ROOT, "app/views/rails_admin/main/my_action.html.erb"))
   end
 
-  test "member action companion fix uses MemberActionGenerator's own XHR template, not Root's" do
+  test "GEN-058 member action companion fix uses MemberActionGenerator's own XHR template, not Root's" do
     with_valid_scaffold_files!
     register_action_fix_cleanup!
     write_fixture("config/member_actions/my_member_action.rb", <<~RUBY)
@@ -98,7 +98,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     refute_match(/fetch\(url/, File.read(js_path))
   end
 
-  test "reports and fixes a missing after_initialize.rb require line for an action" do
+  test "GEN-058 reports and fixes a missing after_initialize.rb require line for an action" do
     with_valid_scaffold_files!
     register_action_fix_cleanup!
     write_fixture("config/root_actions/my_action.rb", <<~RUBY)
@@ -116,7 +116,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     assert_match(/require Rails\.root\.join\('config', 'root_actions', 'my_action'\)\.to_s/, content)
   end
 
-  test "reports and fixes a missing locale entry for an action, across every existing *.yml" do
+  test "GEN-058 reports and fixes a missing locale entry for an action, across every existing *.yml" do
     with_valid_scaffold_files!
     register_action_fix_cleanup!
     write_fixture("config/root_actions/my_action.rb", <<~RUBY)
@@ -138,7 +138,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     assert_equal "My Action", fr_data.dig("fr", "admin", "actions", "my_action", "menu")
   end
 
-  test "lib/collection_actions is scanned with the same rules, and --fix regenerates missing companions via CollectionActionGenerator (thecore_generators#21)" do
+  test "GEN-058 lib/collection_actions is scanned with the same rules, and --fix regenerates missing companions via CollectionActionGenerator (thecore_generators#21)" do
     # Collection's companion templates are deliberately byte-identical to Root's (see
     # CollectionActionGenerator's section in docs/agents/action-generators.md) - generated *content* can't prove which
     # generator rendered them, so the dispatch itself is asserted directly instead.
@@ -173,7 +173,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     refute_match(/bulk_thing/, out_after)
   end
 
-  test "--atom=NAME scopes the Actions check to that ATOM, and a fix lands inside it, not the host app" do
+  test "GEN-059 --atom=NAME scopes the Actions check to that ATOM, and a fix lands inside it, not the host app" do
     build_atom_fixture!("sample_atom")
     write_fixture("vendor/submodules/sample_atom/config/initializers/after_initialize.rb", "Rails.application.configure do\n  config.after_initialize do\n  end\nend\n")
     write_fixture("vendor/submodules/sample_atom/config/initializers/assets.rb", "Rails.application.config.assets.precompile += %w( foo.js )\n")
@@ -204,7 +204,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
   # ATOM - see docs/agents/model-and-migration-generators.md, WorkspaceContext's `Dir.pwd`-reset
   # gotcha), the fix for a *host-app* violation would silently land inside
   # that unrelated ATOM instead.
-  test "a host-app fix lands in the host app even when the process's own Dir.pwd sits inside an unrelated ATOM" do
+  test "GEN-059 a host-app fix lands in the host app even when the process's own Dir.pwd sits inside an unrelated ATOM" do
     with_valid_scaffold_files!
     register_action_fix_cleanup!
     write_fixture("config/root_actions/my_action.rb", <<~RUBY)
@@ -237,7 +237,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
   # menu, which would hang (or misbehave) in a non-interactive --fix run.
   # check_companion's fix now re-checks File.exist? immediately before
   # rendering, so the second fix is a safe no-op.
-  test "a companion shared by two action kinds with the same name is fixed once, without a collision" do
+  test "GEN-059 a companion shared by two action kinds with the same name is fixed once, without a collision" do
     with_valid_scaffold_files!
     register_action_fix_cleanup!
     write_fixture("config/root_actions/dup_action.rb", <<~RUBY)

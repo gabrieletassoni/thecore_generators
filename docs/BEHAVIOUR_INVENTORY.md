@@ -307,12 +307,12 @@ scratch app, and on a minimal generated ATOM.
 | GEN-025 | host contract | confirmed | existing, not id-named: `test/generators/thecore/member_action_generator_test.rb` |
 | GEN-026 | host contract | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
 | GEN-027 | host contract | confirmed | `test/generators/thecore/exit_status_test.rb` |
-| GEN-028 | other | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
-| GEN-029 | other | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-028 | other | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
+| GEN-029 | other | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
 | GEN-030 | other | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
-| GEN-031 | data integrity | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | |
-| GEN-032 | data integrity | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
-| GEN-033 | data integrity | disputed: [#38](https://github.com/gabrieletassoni/thecore_generators/issues/38) | |
+| GEN-031 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
+| GEN-032 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
+| GEN-033 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
 | GEN-034 | security | disputed: [#39](https://github.com/gabrieletassoni/thecore_generators/issues/39) | |
 | GEN-035 | host contract | disputed: [#40](https://github.com/gabrieletassoni/thecore_generators/issues/40) | |
 
@@ -355,39 +355,51 @@ invalid Ruby).` (with the kind's wording: `member action`, `collection action`),
 exits 1; `_x` is accepted (`config/root_actions/_x.rb`). Fixed in 3.21.0 (#32): before it, the
 refusal exited 0.
 
-**GEN-028 Re-running is idempotent.** *Today*: Given `hello_world` already generated, when
+**GEN-028 Re-running is idempotent.** Given `hello_world` already generated, when
 `thecore:root_action hello_world` again, then the four files are `identical`, and the output says
 `skip  config/initializers/after_initialize.rb already requires it` and
-`skip  config/initializers/assets.rb already has the precompile line`; the locale entry is
-rewritten with the same value. *Intended* (maintainer, 2026-12-13, [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37)): files already holding the entry stay byte-identical.
+`skip  config/initializers/assets.rb already has the precompile line`; every locale file stays
+byte-identical, with no `reformatted` line. Fixed in 3.21.0 (#37): before it, the locale entry was
+rewritten with the same value.
 
-**GEN-029 Locale entry shape and target files.** *Today*: Given locale files, when an action `hello_world`
+**GEN-029 Locale entry shape and target files.** Given locale files, when an action `hello_world`
 is generated, then every `config/locales/*.yml` gets
-`<lang>.admin.actions.hello_world = { menu: "Hello World", title: "Hello World", breadcrumb: "Hello World" }`
-(title: the name split on `_` and capitalised), where `<lang>` is the file's single top-level key
-(`devise.en.yml` → `en`) or, otherwise, the file name without `.yml`; with no `*.yml` at all,
-`en.yml` and `it.yml` are created first. *Intended* (maintainer, 2026-12-13, [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37)): the entry goes under every top-level key that is a locale; an empty file uses its name's locale (`devise.en.yml` → `en`) or is skipped.
+`<locale>.admin.actions.hello_world = { menu: "Hello World", title: "Hello World", breadcrumb: "Hello World" }`
+(title: the name split on `_` and capitalised) under each top-level key that is a locale (a code
+like `en`, `it`, `pt-BR`, or one of `I18n.available_locales`): `devise.en.yml` → `en`, `fr.yml`
+holding `fr:` → `fr`; an empty file takes the locale its name ends with (`pt-BR.yml` → `pt-BR`).
+With no `*.yml` at all, `en.yml` and `it.yml` are created first. Fixed in 3.21.0 (#37): before it,
+a file without exactly one top-level key got a key named after the file.
 
 **GEN-030 Missing after_initialize.rb and assets.rb are created.** Given neither file, then
 `after_initialize.rb` is created from the four-space skeleton and `assets.rb` from the commented
 `# PLEASE, uncomment if needed.` example before their lines are added; existing files only get the
 line appended or inserted.
 
-**GEN-031 Locale files are re-serialised.** *Today*: Given `config/locales/en.yml` with comment lines and
-`  hello: "Hello world"`, when an action is generated, then the file becomes `---` / `en:` /
-`  hello: Hello world` / `  admin:` / `    actions:` / `      do_it:` / `        menu: Do It` /
-`        title: Do It` / `        breadcrumb: Do It`, comments gone. *Intended* (maintainer, 2026-12-13, [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37)): a file already holding the entry stays byte-identical; a rewritten file whose re-dump loses formatting gets a status line saying so.
+**GEN-031 Only files that need the entry are rewritten.** Given `config/locales/it.yml` already
+holding `it.admin.actions.hello_world` (with comments and a custom `menu: "Ciao Mondo"`) and `en.yml`
+with comment lines and `  hello: "Hello world"`, when `thecore:root_action hello_world`, then
+`it.yml` stays byte-identical and `en.yml` becomes `---` / `en:` / `  hello: Hello world` /
+`  admin:` / `    actions:` / `      hello_world:` / `        menu: Hello World` /
+`        title: Hello World` / `        breadcrumb: Hello World`, comments gone, with
+`reformatted  config/locales/en.yml: rewritten as plain YAML (comments, quoting and layout are not kept)`.
+Fixed in 3.21.0 (#37): before it, every locale file was re-dumped, also the ones already holding the
+entry, without a word.
 
-**GEN-032 Multi-locale and empty files get a file-named key.** *Today*: Given `multi.yml` = `en:` `a: 1`,
-`it:` `a: 2` and an empty `empty.yml`, when `thecore:root_action hello_world`, then `multi.yml`
-keeps `en`/`it` and gains `multi: admin: actions: hello_world: …`, and `empty.yml` becomes
-`--- empty: admin: actions: hello_world: …`. *Intended* (maintainer, 2026-12-13, [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37)): `multi.yml` gets the entry under `en` and `it`; `empty.yml` (not a locale name) is skipped with a status line.
+**GEN-032 Files without a locale are left alone.** Given `multi.yml` = `en:` `a: 1`, `it:` `a: 2`,
+an empty `empty.yml` and `settings.yml` = `defaults:` `x: 1`, when `thecore:root_action hello_world`,
+then `multi.yml` gets the entry under `en` and under `it`, and `empty.yml` and `settings.yml` stay
+as they are, with `skip  config/locales/empty.yml: no locale key, and its name is not a locale: add the entry by hand if it holds translations`
+and `skip  config/locales/settings.yml: no locale key: …`. Fixed in 3.21.0 (#37): before it,
+`multi.yml` gained a `multi:` key and `empty.yml` an `empty:` key, neither a locale.
 
-**GEN-033 An unloadable locale file stops the run half-way.** *Today*: Given `it.yml` containing
-`hello: &h "Ciao"` / `hi: *h`, when `thecore:member_action do_it`, then the action file, the three
-companions, the require line and `assets.rb` are written, `devise.en.yml` and `en.yml` are rewritten,
-and the run ends with `Psych::AliasesNotEnabled` (exit 1), leaving `it.yml` and the files after it
-untouched; a date value (`d: 2026-01-01`) ends it with `Psych::DisallowedClass`. *Intended* (maintainer, 2026-12-13, [#38](https://github.com/gabrieletassoni/thecore_generators/issues/38)): such a file is skipped with a yellow status naming it, and the run goes on.
+**GEN-033 An unloadable locale file is skipped.** Given `it.yml` containing
+`hello: &h "Ciao"` / `hi: *h` and `en.yml` with a date value (`d: 2026-01-01`), when
+`thecore:member_action do_it`, then the action and its companions are written, the other locale
+files get the entry, and the two files stay untouched with
+`skip  config/locales/it.yml can't be loaded as plain YAML (Psych::AliasesNotEnabled): add it.admin.actions.do_it by hand`
+(`Psych::DisallowedClass` for the date), exit 0. Fixed in 3.21.0 (#38): before it, the run stopped
+with `Psych::AliasesNotEnabled` / `Psych::DisallowedClass` (exit 1) half-way.
 
 **GEN-034 Starter JS renders server text as HTML.** *Today*: Given the generated JS, then the response
 `message` (and the Action Cable `data["message"]` for topic `<name>`) is assigned to
@@ -592,32 +604,34 @@ ten host clones (`Thecore::CheckPractices.run(app_root:)`, no `--fix`).
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-054 | host contract | disputed: [#45](https://github.com/gabrieletassoni/thecore_generators/issues/45) | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
-| GEN-055 | host contract | confirmed | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
-| GEN-056 | other | disputed: [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44) | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
-| GEN-057 | other | confirmed | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
-| GEN-058 | other | disputed: [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44) | existing, not id-named: `test/tasks/check_practices_actions_test.rb` |
-| GEN-059 | data integrity | confirmed | existing, not id-named: `test/tasks/check_practices_actions_test.rb` |
-| GEN-060 | other | disputed: [#38](https://github.com/gabrieletassoni/thecore_generators/issues/38) | |
-| GEN-061 | host contract | disputed: [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44) | |
+| GEN-054 | host contract | confirmed | `test/tasks/check_practices_task_test.rb` |
+| GEN-055 | host contract | confirmed | `test/tasks/check_practices_task_test.rb` |
+| GEN-056 | other | confirmed | `test/tasks/check_practices_task_test.rb` |
+| GEN-057 | other | confirmed | `test/tasks/check_practices_task_test.rb` |
+| GEN-058 | other | confirmed | `test/tasks/check_practices_actions_test.rb` |
+| GEN-059 | data integrity | confirmed | `test/tasks/check_practices_actions_test.rb` |
+| GEN-060 | other | confirmed | `test/tasks/check_practices_task_test.rb` |
+| GEN-061 | host contract | confirmed | `test/tasks/check_practices_task_test.rb` |
 
-**GEN-054 Task contract.** *Today*: Given violations, when `rails thecore:check_practices`, then it prints
+**GEN-054 Task contract.** Given violations, when `rails thecore:check_practices`, then it prints
 them grouped by file (`<file>:` then `  [ERROR] <message>` / `  [WARNING] <message>`, files sorted)
-and exits 1; with none it prints `✅ No violations found.` and exits 0. `-- --json` prints
+and exits 1 when at least one is an error, 0 when all are warnings; with none it prints
+`✅ No violations found.` and exits 0. `-- --json` prints
 `{"violations":[{"file":…,"line":0,"message":…,"severity":"error"|"warning","fixable":…,"code":…}]}`
 (`line` is always 0). Flags must follow `--`; an unknown flag raises `OptionParser::InvalidOption`
-(read only). *Intended* (maintainer, 2026-12-13, [#45](https://github.com/gabrieletassoni/thecore_generators/issues/45)): exit 1 only when an `error` remains.
+(read only). Fixed in 3.21.0 (#45): before it, warnings alone exited 1.
 
 **GEN-055 Scope.** Given no `--atom`, then the host root and every valid ATOM under
 `vendor/submodules/` (alphabetically) are scanned; `--atom=NAME` scans only that ATOM; an unknown
 name aborts with `No ATOM named 'nope' found at <root>/vendor/submodules/nope (expected a nope.gemspec or nope.gemspec inside it).`,
 exit 1. ATOMs bundled from a gem server are not scanned.
 
-**GEN-056 Scaffold Files.** *Today*: Given a root, then a missing `config/initializers/after_initialize.rb`
-or `assets.rb` is `Missing Scaffold File: after_initialize.rb` (`missing_after_initialize`,
-`missing_assets`), and one without `Rails.application.configure do` /
+**GEN-056 Scaffold Files, only with actions.** Given a root with at least one action file, then a
+missing `config/initializers/after_initialize.rb` or `assets.rb` is `Missing Scaffold File: after_initialize.rb`
+(`missing_after_initialize`, `missing_assets`), and one without `Rails.application.configure do` /
 `Rails.application.config.assets.precompile` (a commented line counts) is
-`<file> is missing the \`<marker>\` marker` (`missing_<x>_marker`); all errors, never fixable. *Intended* (maintainer, 2026-12-13, [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44)): the two files are required only in roots with at least one action.
+`<file> is missing the \`<marker>\` marker` (`missing_<x>_marker`); all errors, never fixable. A root
+without actions needs neither file. Fixed in 3.21.0 (#44): before it, every root needed both files.
 
 **GEN-057 Models.** Given `app/models/foo.rb` with no concern include, then no model violation
 (ADR 0001). Given `include Api::Foo` and `include RailsAdmin::Foo` with only
@@ -625,36 +639,46 @@ or `assets.rb` is `Missing Scaffold File: after_initialize.rb` (`missing_after_i
 `Foo: api concern missing 'extend ActiveSupport::Concern' marker`,
 `Foo: api concern missing 'cattr_accessor :json_attrs' marker` (`api_concern_missing_marker`) and
 `Foo: includes RailsAdmin::Foo but its concern file is missing` (`orphan_rails_admin_include`);
-`include Api::FooBar` does not count as `Api::Foo`. None is fixable.
+`include Api::FooBar` does not count as `Api::Foo`. None is fixable. Models are checked in every
+root, with or without actions.
 
-**GEN-058 Actions.** *Today*: Given action files in `config/<kind>s/` (host) or `lib/<kind>s/` (ATOM),
+**GEN-058 Actions.** Given action files in `config/<kind>s/` (host) or `lib/<kind>s/` (ATOM),
 then: a file without `RailsAdmin::Config::Actions.add_action` or `http_methods` is
-`action_file_missing_marker` (not fixable); a missing view/JS/SCSS companion is
-`missing_companion_view|js|scss` (fixable: regenerated from that kind's own template); a companion
-without its marker (`stylesheet_link_tag`/`javascript_include_tag`, `document.addEventListener('turbo:load'`,
-`@keyframes sk-bounce`) is `companion_*_missing_marker` (not fixable); a missing require line in an
-existing `after_initialize.rb` is `missing_action_require_line` (fixable); a locale file without
-`<lang>.admin.actions.<name>` is a `warning` `missing_action_locale_entry` (fixable, written into
-every locale file). Probe: after deleting `hello_world.js` and adding `fr.yml`, the scan reports
-`missing_companion_js` and two `missing_action_locale_entry` for `fr.yml`; `--fix` recreates the
-JS and the entries and the re-scan is `[]`. *Intended* (maintainer, 2026-12-13, [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44)): `companion_*_missing_marker` are warnings.
+`action_file_missing_marker` (error, not fixable); a missing view/JS/SCSS companion is
+`missing_companion_view|js|scss` (error, fixable: regenerated from that kind's own template); a
+companion without its marker (`stylesheet_link_tag`/`javascript_include_tag`,
+`document.addEventListener('turbo:load'`, `@keyframes sk-bounce`) is `companion_*_missing_marker`
+(**warning**, not fixable); a missing require line in an existing `after_initialize.rb` is
+`missing_action_require_line` (error, fixable); a locale file without
+`<locale>.admin.actions.<name>` for one of its locales (looked up as GEN-029 writes it) is a
+`warning` `missing_action_locale_entry` (fixable, written into every locale file). Probe: after
+deleting `hello_world.js` and adding `fr.yml`, the scan reports `missing_companion_js` and two
+`missing_action_locale_entry` for `fr.yml`; `--fix` recreates the JS and the entries and the re-scan
+is `[]`. Fixed in 3.21.0 (#44): before it, a companion marker miss was an error.
 
 **GEN-059 Fixes land in the root they were found in.** Given `--fix`, then each fix runs with
 `destination_root` set to the violation's root (host or ATOM), even when the process's working
 directory is inside another ATOM; a companion shared by two kinds with the same name is created
 once, without a collision prompt; an existing file is never overwritten.
 
-**GEN-060 Unloadable locale files crash the audit.** *Today*: Given a `config/locales/*.yml` with
-`a: &x 1` / `b: *x`, then `Thecore::CheckPractices.run` raises `Psych::AliasesNotEnabled`; with
-`d: 2026-01-01` it raises `Psych::DisallowedClass`. *Intended* (maintainer, 2026-12-13, [#38](https://github.com/gabrieletassoni/thecore_generators/issues/38)): one non-fixable `unreadable_locale_file` warning per such file, and the audit goes on.
+**GEN-060 Unloadable locale files are reported, not fatal.** Given a root with actions and a
+`config/locales/*.yml` with `a: &x 1` / `b: *x` (or `d: 2026-01-01`), then the scan reports one
+`unreadable_locale_file` warning per such file (`aliased.yml can't be read as plain YAML (Psych::AliasesNotEnabled): its action locale entries are not checked`,
+`Psych::DisallowedClass` for the date), not fixable, and goes on with every other check. Fixed in
+3.21.0 (#38): before it, `Thecore::CheckPractices.run` raised `Psych::AliasesNotEnabled` /
+`Psych::DisallowedClass`.
 
-**GEN-061 The fleet today.** *Today*: Given the release/3 checkouts on 2026-12-13, then the scan reports
-MyApp ACME 33 (`missing_after_initialize` 4, `missing_assets` 8, `companion_view_missing_marker` 6,
-`missing_companion_js` 4, `missing_companion_scss` 4, `missing_action_locale_entry` 4, …),
-myshop-default 18, myshop-globex 13, mysensor-default 10, mylabel-default 4, myapp-default 16,
-myfleet-default 73, mystore-bancolini 86, mystore-default 87, mystore-initech 71,
-mystore-acme 0; `vendor/submodules/model_driven_api` lacks both scaffold files in every host
-that has it. *Intended* (maintainer, 2026-12-13, [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44)): roots without actions need no scaffold files and companion marker misses are warnings, so the audit flags real breakage.
+**GEN-061 The audit flags real breakage.** Given an ATOM with models and no actions (no scaffold
+files) and a host action whose companions were written by hand, then the scan reports no error for
+them (exit 0). On the release/3 checkouts of 2026-12-13 (read only) the scan reports MyApp ACME
+10 errors and 10 warnings (errors: `missing_companion_js` 4, `missing_companion_scss` 4,
+`missing_companion_view` 1, `missing_action_require_line` 1), myshop-default 7/5, myshop-globex
+4/3, mysensor-default 2/3, mylabel-default 0/0, myapp-default 5/4, myfleet-default 34/26,
+mystore-bancolini 34/27, mystore-default 34/26, mystore-initech 29/20, mystore-acme
+0/0: the remaining errors are missing JS/SCSS companions (fixable), missing require lines and one
+missing `assets.rb` in a root with actions. Fixed in 3.21.0 (#44): before it, MyApp ACME had 33
+violations, myfleet-default 73, mystore-default 87, most from ATOMs without actions
+(model_driven_api in every host) and hand-written companions.
 
 ## App template
 

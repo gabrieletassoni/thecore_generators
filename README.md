@@ -181,7 +181,11 @@ This creates:
   absent).
 - An `admin.actions.my_action` locale entry (`menu`/`title`/`breadcrumb`, all set to the
   title-cased action name) written into **every** `*.yml` file already present under
-  `config/locales` — `en.yml`/`it.yml` are created first only when the directory has none yet.
+  `config/locales`, under each of its locale keys (`en`, `it`, `pt-BR`, …) —
+  `en.yml`/`it.yml` are created first only when the directory has none yet. Files that already
+  hold the entry are left byte-identical; files with no locale key or that aren't plain YAML
+  (aliases, dates) are skipped with a status line; a rewritten file loses its comments and
+  quoting, and the output says so.
 
 `NAME` must be snake_case (lowercase letters, digits, underscores). `--atom=NAME` overrides
 placement the same way it does for `rails generate model`/`migration`. Re-running the
@@ -346,10 +350,10 @@ task instead of having Rake's own option parser reject them — see
 [Rake's own docs](https://ruby.github.io/rake/doc/rakefile_rdoc.html#label-Task+Arguments).
 Flags combine freely, e.g. `rails thecore:check_practices -- --atom=my_atom --fix --json`.
 
-- **Scaffold Files** — `config/initializers/after_initialize.rb` and `assets.rb` must exist
-  and carry their structural marker (`Rails.application.configure do` /
-  `Rails.application.config.assets.precompile`). Checked in **both** ATOM and host-app
-  context (`checkPractices.js` only ever checked ATOM context). Not fixable.
+- **Scaffold Files** — in a root (host app or ATOM) with at least one action,
+  `config/initializers/after_initialize.rb` and `assets.rb` must exist and carry their
+  structural marker (`Rails.application.configure do` / `Rails.application.config.assets.precompile`).
+  A root without actions needs neither. Not fixable.
 - **Models** — rescoped per [ADR 0001](https://github.com/gabrieletassoni/thecore/blob/release/3/docs/adr/0001-application-record-defaults-over-generated-concerns.md):
   a model with **no** `Api::`/`RailsAdmin::` concern is the correct, no-customization default
   and is never flagged. Only two states are violations: a model `include`-ing a concern module
@@ -361,12 +365,13 @@ Flags combine freely, e.g. `rails thecore:check_practices -- --atom=my_atom --fi
   an ATOM, `config/` for the host app), with the same rules for all three. Reports
   missing/broken action-file markers (`RailsAdmin::Config::Actions.add_action`, `http_methods`
   — never fixable), a missing companion view/JS/SCSS or one present but missing its own marker
-  (a *missing* companion is fixable for all three kinds — `root_action`/`member_action`/
+  (a *missing* companion is an error, fixable for all three kinds — `root_action`/`member_action`/
   `collection_action` — by delegating straight to that kind's own generator's template
-  rendering; an *existing* companion missing a marker is never fixable, same reasoning as
+  rendering; an *existing* companion missing a marker is a warning, never fixable, same reasoning as
   Models), a missing `after_initialize.rb` require line (fixable, all three kinds), and a
   missing locale entry checked against **every** `*.yml` already present in the locales
-  directory, not just `en`/`it` (fixable, all three kinds).
+  directory, under each of its locales (a warning, fixable, all three kinds). A locale file
+  that isn't plain YAML (aliases, dates) is one `unreadable_locale_file` warning.
 
 Default output is human-readable text grouped by file; `--json` emits
 `{ "violations": [{ "file", "line", "message", "severity", "fixable", "code" }] }` — `code` is
@@ -376,7 +381,7 @@ a stable identifier (e.g. `missing_after_initialize`, `orphan_api_include`,
 passes it has already decided — then re-scans and reports/exits based on whatever violations
 remain (so a violation this run can't fix, e.g. an action file's own broken
 `RailsAdmin::Config::Actions.add_action` marker, still shows up after `--fix`). The task exits
-non-zero whenever any violation remains, zero otherwise, so it's usable as a CI gate either
+non-zero whenever an **error** remains, zero otherwise (warnings alone exit zero), so it's usable as a CI gate either
 with or without `--fix`.
 
 ### Application Template (`rails new -m`) (thecore_generators#17/#18)

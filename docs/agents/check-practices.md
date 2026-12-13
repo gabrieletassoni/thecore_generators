@@ -29,9 +29,12 @@ raises `NameError: uninitialized constant Rails::Generators::Actions` the moment
   by delegating straight to `WorkspaceContext.atom_dir_for` (the same call `AtomAware`'s
   `--atom=NAME` makes) rather than re-deriving that resolution/error-message logic here — it
   raises `Thor::Error` on an unknown name, which the rake task rescues directly. For each root,
-  in order: Scaffold Files, Models (see ADR 0001/0004 in the concern-elimination section of `docs/agents/model-and-migration-generators.md`; the
+  in order: Scaffold Files (only in a root with at least one action file: `after_initialize.rb`
+  and `assets.rb` hold the actions' require and precompile lines, thecore_generators#44), Models (see ADR 0001/0004 in the concern-elimination section of `docs/agents/model-and-migration-generators.md`; the
   `include` match uses a negative lookahead, not a plain substring check, so `include
-  Api::FooBar` is never mistaken for `include Api::Foo`), then Actions. Deliberately does
+  Api::FooBar` is never mistaken for `include Api::Foo`), then Actions, then the locale files' readability (a root with actions only: one non-fixable
+  `unreadable_locale_file` **warning** per `config/locales/*.yml` that isn't plain YAML, aliases or
+  dates, thecore_generators#38). Deliberately does
   **not** port `checkPractices.js`'s `hasUnreplacedTokens` (leftover-`{{`) check anywhere: that
   was a symptom specific to the old JS string-templating system, meaningless for this gem's
   ERB-rendered output.
@@ -39,8 +42,10 @@ raises `NameError: uninitialized constant Rails::Generators::Actions` the moment
   ATOM or `config/` in the host app (same split `ActionCompanion` uses), with identical rules
   for all three (`ACTION_KINDS`): the action file's own markers
   (`RailsAdmin::Config::Actions.add_action`, `http_methods`), each companion (view/JS/SCSS) for
-  existence + its own markers, the `after_initialize.rb` require line, and a locale entry per
-  existing `*.yml`. All three kinds now have an entry in `ACTION_GENERATOR_CLASSES`
+  existence + its own markers (a marker miss is a **warning**: hand-written companions
+  legitimately differ from the starter templates, thecore_generators#44), the
+  `after_initialize.rb` require line, and a locale entry per locale of each existing `*.yml`
+  (looked up with `Thecore::Generators::LocaleFiles`, as the generators write it; a warning). All three kinds now have an entry in `ACTION_GENERATOR_CLASSES`
   (`RootActionGenerator`/`MemberActionGenerator`/`CollectionActionGenerator`,
   thecore_generators#21 — ADR 0004 originally tracked `collection_action`'s always-`fixable:
   false` companions as a deliberate, temporary gap, closed by ADR 0006 once the third generator
@@ -102,7 +107,8 @@ Rake idiom for passing CLI-style flags through to a task
 `rails thecore:check_practices` (no `--`) is unaffected — `ARGV.drop_while { |a| a != "--" }`
 simply yields an empty array when no separator is present.
 
-The task calls `exit(1)` when any violation is found (never `exit(0)` on success — a rake task
+The task calls `exit(1)` when any **error** remains (warnings alone exit 0,
+thecore_generators#45; never `exit(0)` on success — a rake task
 that completes without calling `exit` already yields process exit code 0). **Any test that
 invokes the task in-process must rescue `SystemExit`** (see
 `test/support/check_practices_fixtures.rb`'s `invoke_task` helper, shared by
