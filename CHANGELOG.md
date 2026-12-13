@@ -1,3 +1,38 @@
+## 3.21.0
+
+Phase B of the ATOM test standard (thecore#43): every Behaviour inventory entry (GEN-001..GEN-070)
+confirmed by the maintainer and covered by tests named after it; the disputed ones fixed (#32-#48,
+coverage #49-#54).
+
+- **Exit status**: every `thecore` generator exits 1 when a guard refuses to run (invalid name or
+  `--atom`, failed `thecore:atom` guard), after printing why; before, 0 (#32).
+- **Model hook**: `--with-api-concern`/`--with-admin-concern` includes land in namespaced models
+  (#33); `--atom` takes only a plain ATOM name (no `/`, not starting with `.`), also in
+  `check_practices` (#34).
+- **Association wiring**: polymorphic references and references to a model found nowhere are not
+  wired (a status line names the association to add by hand), so a generated migration never
+  breaks the next boot (#35). New registrations go into a `config.to_prepare` block of
+  `after_initialize.rb` (they survive development code reloads), at the file's own indentation;
+  existing `after_initialize` registrations keep working (#36, ADR 0003 amended in `thecore`).
+- **Action generators**: locale entries only under top-level keys that are locales; files that
+  already hold the entry stay byte-identical, rewritten files are reported (`reformatted`), files
+  without a locale or with YAML aliases/dates are skipped with a status line (#37, #38); starter JS
+  uses `textContent` (#39); in an ATOM they stop (exit 1) unless the gemspec depends on
+  `thecore_ui_rails_admin`, directly or through the host lockfile (#40); `--non-interactive` is
+  declared as a no-op (#34).
+- **`thecore:atom`**: works from a host with a standard `bin/rails` (absolute path to
+  `rails plugin new`, licence line and `MIT-LICENSE` written by the generator) and reads
+  `CLAUDE.md` before writing anything (#41); free text is written as given, `\0`/`\1` included
+  (#42); `.gitignore` adds `/.env*` and `/test/dummy/config/*.key` (#43); the help says names are
+  underscored.
+- **check_practices**: `after_initialize.rb`/`assets.rb` required only in roots with actions,
+  companion marker misses are warnings (#44), unreadable locale files are one
+  `unreadable_locale_file` warning (#38), and the task exits 1 only when an error remains (#45).
+- **App template**: samples come from the `thecore` tag pinned in the template
+  (`THECORE_SAMPLES_REF = "samples-2026-12-13"`, never `master`), a trailing `/` on
+  `THECORE_SAMPLES_SOURCE` is dropped (#46); the installer-chain variables are checked before any
+  write (#47); `thecore_generators ~> 3.19` (#48).
+
 ## 3.20.0
 
 - ATOM test standard (#31, thecore#43 Phase A): CI is only the thin caller of the ATOM CI line
