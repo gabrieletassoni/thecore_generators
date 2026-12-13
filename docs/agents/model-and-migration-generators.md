@@ -61,7 +61,8 @@ such folder, so this module resolves it from the invoking process's `Dir.pwd` in
   dashes) — ported from `hasGemspec`.
 - **`atom_dir_for(cwd:, app_root:, atom_name: nil)`** — the single entry point generators call.
   When `atom_name` (a `--atom=NAME` option) is present, it resolves
-  `<app_root>/vendor/submodules/<atom_name>` directly, **skipping `cwd`-based detection
+  `<app_root>/vendor/submodules/<atom_name>` directly (only a plain name matching
+  `PLAIN_ATOM_NAME`, `/\A[a-zA-Z0-9][\w.-]*\z/`: never a path, thecore_generators#34), **skipping `cwd`-based detection
   entirely** — this is what lets `--atom=NAME` work "from anywhere", independent of `cwd`.
   Otherwise it falls back to `cwd`-based `atom_root_of` detection. Raises `Thor::Error` (not a
   silent nil) when an explicit `--atom=NAME` doesn't resolve to a valid ATOM, or when `cwd`

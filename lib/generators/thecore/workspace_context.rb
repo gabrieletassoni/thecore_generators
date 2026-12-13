@@ -18,6 +18,10 @@ module Thecore
     # to `destination_root`, already the app root for a real `rails generate`
     # invocation) untouched.
     module WorkspaceContext
+      # What `--atom=NAME` accepts: a directory name directly under vendor/submodules/, never a
+      # path (`../x`, `a/b`, `/abs`) or a hidden name (thecore_generators#34, GEN-010).
+      PLAIN_ATOM_NAME = /\A[a-zA-Z0-9][\w.-]*\z/
+
       module_function
 
       # Returns the absolute ATOM directory for placement, or nil for
@@ -130,7 +134,7 @@ module Thecore
 
         def resolve_named_atom(app_root, atom_name)
           candidate = File.join(app_root.to_s, "vendor", "submodules", atom_name)
-          return candidate if valid_atom_dir?(candidate)
+          return candidate if atom_name.match?(PLAIN_ATOM_NAME) && valid_atom_dir?(candidate)
 
           raise Thor::Error,
             "No ATOM named '#{atom_name}' found at #{candidate} " \
