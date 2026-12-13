@@ -37,6 +37,7 @@ docs/BEHAVIOUR_INVENTORY.md   Behaviour inventory (thecore ADR 0013) and Optiona
 - **Never hand-edit the generated section of a per-model concern** (below `HEADER_COMMENT`): a later generator run may append into it again.
 - `--with-api-concern`/`--with-admin-concern` output is byte-identical to the old `addModel.js` templates; `lib/generators/thecore/model/templates/*.tt` is the single source of truth.
 - The Gemfile holds only `gemspec` and dev/test gems; the Dummy app bundles no other ATOM (thecore ADR 0012/0014). A test that needs another gem's behaviour belongs in that gem's suite.
+- Every generator class `extend`s `Thecore::Generators::ExitOnFailure` (`exit_on_failure.rb`): a guard's `Thor::Error` prints its message and exits 1 (#32); callers (the VS Code extension) treat a non-zero exit as a failure. A new generator class extends it too.
 - Thor task methods must be defined directly in each generator class body, never moved into an included module (Thor only discovers methods defined there).
 - Any test that invokes a rake task in-process must rescue `SystemExit`.
 - A generator test that shells out to `rails new`/`rails plugin new` must not run under this repo (or the host backend) tree: `exe/rails` walks up to the nearest `bin/rails`.

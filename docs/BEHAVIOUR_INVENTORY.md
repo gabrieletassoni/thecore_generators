@@ -97,7 +97,7 @@ ACME and myapp-default.
 | GEN-006 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
 | GEN-007 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
 | GEN-008 | host contract | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
-| GEN-009 | host contract | disputed: [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32) | |
+| GEN-009 | host contract | confirmed | `test/generators/thecore/exit_status_test.rb` |
 | GEN-010 | security | disputed: [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34) | |
 | GEN-011 | data integrity | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
 | GEN-012 | other | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
@@ -154,12 +154,12 @@ then it is a valid ATOM (the dash-to-underscore name is accepted); a directory w
 `<dir>.gemspec` nor the underscore variant is not. `all_atom_dirs` lists valid ATOMs alphabetically
 and `[]` without `vendor/submodules`.
 
-**GEN-009 Invalid ATOM targets are refused, with exit 0.** *Today*: Given `vendor/submodules/nogem/` with
-no gemspec, when `bin/rails g model Thing2 --atom=nogem`, then it prints
+**GEN-009 Invalid ATOM targets are refused, with exit 1.** Given `vendor/submodules/nogem/` with
+no gemspec, when `bin/rails g model Thing2 --atom=nogem` (or `g migration`), then it prints
 `No ATOM named 'nogem' found at <app>/vendor/submodules/nogem (expected a nogem.gemspec or nogem.gemspec inside it).`,
-writes nothing and exits 0; run from inside `vendor/submodules/nogem` without `--atom`, it prints
+writes nothing and exits 1; run from inside `vendor/submodules/nogem` without `--atom`, it prints
 `<app>/vendor/submodules/nogem is under vendor/submodules/ but has no gemspec - not a valid Thecore ATOM.`,
-writes nothing, exit 0. *Intended* (maintainer, 2026-12-13, [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32)): every `thecore` generator exits **1** after printing a guard error (`exit_on_failure?` true).
+writes nothing, exit 1. Fixed in 3.21.0 (#32): before it, every guard error exited 0.
 
 **GEN-010 --atom with path segments.** *Today*: Given the same app, when `bin/rails g model Thing3
 --atom=../../app`, then it prints `No ATOM named '../../app' found at <app>/vendor/submodules/../../app (expected a ../../app.gemspec or ../../app.gemspec inside it).`
@@ -286,7 +286,7 @@ scratch app, and on a minimal generated ATOM.
 | GEN-024 | host contract | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
 | GEN-025 | host contract | confirmed | existing, not id-named: `test/generators/thecore/member_action_generator_test.rb` |
 | GEN-026 | host contract | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
-| GEN-027 | host contract | disputed: [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-027 | host contract | confirmed | `test/generators/thecore/exit_status_test.rb` |
 | GEN-028 | other | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
 | GEN-029 | other | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `collection_action_generator_test.rb` |
 | GEN-030 | other | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
@@ -328,11 +328,12 @@ companions byte-identical to the root action's.
 ATOM's `assets.rb`, and, the ATOM having no locale file, `config/locales/en.yml` and `it.yml`
 (`en:` / `it:` plus the entry). Nothing is written in the host.
 
-**GEN-027 Name validation.** *Today*: Given the same app, when the name is `9x`, `CamelName`, `ns/thing`
+**GEN-027 Name validation.** Given the same app, when the name is `9x`, `CamelName`, `ns/thing`
 or `Bad-Name`, then it prints `'9x' is not a valid root action name - use snake_case, starting with
 a lowercase letter or underscore (a leading digit would make the generated \`topic: :9x\` symbol
 invalid Ruby).` (with the kind's wording: `member action`, `collection action`), writes nothing and
-exits 0; `_x` is accepted (`config/root_actions/_x.rb`). *Intended* (maintainer, 2026-12-13, [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32)): the same message, writing nothing, exit **1**.
+exits 1; `_x` is accepted (`config/root_actions/_x.rb`). Fixed in 3.21.0 (#32): before it, the
+refusal exited 0.
 
 **GEN-028 Re-running is idempotent.** *Today*: Given `hello_world` already generated, when
 `thecore:root_action hello_world` again, then the four files are `identical`, and the output says
@@ -401,7 +402,7 @@ suite does) and in a Dummy-app-shaped host with `bin/rails`.
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-036 | host contract | disputed: [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-036 | host contract | confirmed | `test/generators/thecore/exit_status_test.rb` |
 | GEN-037 | other | confirmed | |
 | GEN-038 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
 | GEN-039 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
@@ -420,7 +421,7 @@ suite does) and in a Dummy-app-shaped host with `bin/rails`.
 | GEN-052 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
 | GEN-053 | other | disputed: [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
 
-**GEN-036 Guards run before anything is written.** *Today*: Given a host root, then, in this order and each
+**GEN-036 Guards run before anything is written.** Given a host root, then, in this order and each
 writing nothing: a name not matching `/\A[a-z][a-z0-9_-]*\z/` (`'bad name'`) prints
 `'bad name' is not a valid ATOM name - use lowercase letters, digits, underscores, or hyphens, starting with a letter (e.g. tcp_debugger).`;
 no `vendor/submodules` prints `vendor/submodules does not exist under <root> - run \`rails generate thecore:atom\` from a Thecore host app root …`;
@@ -429,7 +430,7 @@ an existing `vendor/submodules/<name>` prints `vendor/submodules/<name> already 
 non-interactively, missing or invalid fields print
 `Missing required flags for --non-interactive: --summary, --description, --author, --email, --url`
 (only the failing ones; email must contain `@`, url must start with `http`). Through `bin/rails g`
-every one exits 0. *Intended* (maintainer, 2026-12-13, [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32)): every guard exits **1** through `bin/rails g`.
+every one exits 1. Fixed in 3.21.0 (#32): before it, every guard exited 0.
 
 **GEN-037 Names are underscored.** Given `thecore:atom my-atom`, then the ATOM is
 `vendor/submodules/my_atom`, gem `my_atom`, and the host Gemfile gets

@@ -1,4 +1,5 @@
 require "rails/generators/active_record/model/model_generator"
+require "generators/thecore/exit_on_failure"
 require "generators/thecore/atom_aware"
 require "generators/thecore/association_wiring"
 
@@ -43,6 +44,8 @@ module Thecore
     #     ActiveRecord::Generators::ModelGenerator#create_migration_file, a
     #     different method than MigrationGenerator's own.
     class ModelGenerator < ActiveRecord::Generators::ModelGenerator
+      extend Thecore::Generators::ExitOnFailure
+
       include Thecore::Generators::AtomAware
       include Thecore::Generators::AssociationWiring
 
