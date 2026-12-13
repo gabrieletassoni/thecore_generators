@@ -1,6 +1,7 @@
 # Coverage floor (percent) of the ATOM CI line's test job: CI fails below it. Set just under the
-# coverage measured by CI when thecore_generators joined the line (thecore_generators#31,
-# 2026-12-06: 86.40% line, 76.11% branch; several Ruby processes merge their results, so a run can
-# differ by a line); raise it by hand after each Behaviour inventory seam lands, never lower it.
-line: 86.0
-branch: 75.5
+# coverage measured by CI, raised by hand only, never lowered. Adoption (thecore_generators#31,
+# 2026-12-06): 86.40% line, 76.11% branch. Phase B (thecore#43, 3.21.0, 2026-12-13, run
+# 49168993503): 87.91% line, 81.40% branch; several Ruby processes merge their results, so a run can
+# differ by a line.
+line: 87.5
+branch: 81.0
