@@ -1,6 +1,6 @@
 # Behaviour inventory: thecore_generators
 
-- **ATOM**: thecore_generators, release line 3 (3.20.0)
+- **ATOM**: thecore_generators, release line 3 (3.21.0)
 - **Last full audit**: 2026-12-13 (every seam confirmed by the maintainer)
 - **Seams**: [Model and migration hook](#model-and-migration-hook) · [Association wiring](#association-wiring) · [Action generators](#action-generators) · [ATOM generator](#atom-generator) · [check_practices](#check_practices) · [App template](#app-template)
 
