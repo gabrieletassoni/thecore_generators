@@ -6,6 +6,13 @@ All three action generators take `--atom=NAME` (`AtomAware`) and declare `--non-
 documented no-op (thecore_generators#34): they never prompt, but the VS Code extension passes the
 flag to every generator it runs. Other unknown options are ignored, as in every Rails generator.
 
+In ATOM context the first step also checks the target (`ensure_atom_depends_on_rails_admin!`,
+thecore_generators#40): the ATOM's gemspec must depend on `thecore_ui_rails_admin`, directly or
+through a gem the host's `Gemfile.lock` resolves to it, otherwise the generator stops (exit 1)
+before writing anything — the generated action and its `assets.rb` line need RailsAdmin and an
+asset pipeline at the ATOM's boot. The starter JS of the three kinds writes the server's message
+with `textContent`, never `innerHTML` (thecore_generators#39).
+
 ## `Thecore::Generators::CompanionFiles` (`lib/generators/thecore/companion_files.rb`)
 
 Shared by Thecore's own custom-action generators — introduced by `RootActionGenerator`

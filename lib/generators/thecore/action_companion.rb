@@ -1,3 +1,6 @@
+require "bundler"
+require "generators/thecore/workspace_context"
+
 module Thecore
   module Generators
     # Shared helper logic for Thecore's own per-action generators
@@ -27,6 +30,8 @@ module Thecore
     # directory name (pluralized: "root_actions"/"member_actions") and the
     # wording used in the name-validation error message.
     module ActionCompanion
+      RAILS_ADMIN_GEM = "thecore_ui_rails_admin"
+
       def self.included(base)
         base.extend(ClassMethods)
       end
@@ -79,6 +84,41 @@ module Thecore
           "'#{name}' is not a valid #{self.class.action_kind.tr("_", " ")} name - use " \
           "snake_case, starting with a lowercase letter or underscore (a leading digit would " \
           "make the generated `topic: :#{name}` symbol invalid Ruby)."
+      end
+
+      # A RailsAdmin action needs RailsAdmin and an asset pipeline at the target's boot: in an ATOM
+      # they come only through thecore_ui_rails_admin (thecore_generators#40, GEN-035). Accepted
+      # when the gemspec depends on it directly, or on a gem the host's Gemfile.lock resolves to it.
+      # The host app is not checked (a Thecore host always bundles it).
+      def ensure_atom_depends_on_rails_admin!
+        return unless atom_dir
+
+        gemspec = Thecore::Generators::WorkspaceContext.gemspec_path_for(atom_dir)
+        direct = File.read(gemspec).scan(/add_(?:runtime_)?dependency[\s(]*["']([^"']+)["']/).flatten
+        return if (direct & [RAILS_ADMIN_GEM]).any? || lockfile_closure(direct).include?(RAILS_ADMIN_GEM)
+
+        raise Thor::Error,
+          "#{File.basename(atom_dir)} doesn't depend on #{RAILS_ADMIN_GEM}, which a RailsAdmin action needs at boot " \
+          "(RailsAdmin and the asset pipeline): add `spec.add_dependency \"#{RAILS_ADMIN_GEM}\"` to #{gemspec} " \
+          "(or create the ATOM with --with=#{RAILS_ADMIN_GEM}) first."
+      end
+
+      # Every gem the host's Gemfile.lock resolves from `names`, transitively.
+      def lockfile_closure(names)
+        lockfile = File.join(host_app_root.to_s, "Gemfile.lock")
+        return [] unless File.exist?(lockfile)
+
+        deps = Bundler::LockfileParser.new(File.read(lockfile)).specs.to_h { |spec| [spec.name, spec.dependencies.map(&:name)] }
+        seen = []
+        queue = names.dup
+        until queue.empty?
+          name = queue.shift
+          next if seen.include?(name)
+
+          seen << name
+          queue.concat(deps.fetch(name, []))
+        end
+        seen
       end
 
       def action_dir_name

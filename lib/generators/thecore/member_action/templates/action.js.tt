@@ -16,7 +16,7 @@ if (typeof <%= action_name_camel_case %>Function !== 'function') {
                received(data) {
                    if(data["topic"] == "<%= file_name %>") {
                        console.log("<%= file_name %>", data);
-                       document.getElementById('<%= file_name %>-response').innerHTML = data["message"];
+                       document.getElementById('<%= file_name %>-response').textContent = data["message"];
                    }
                }
            });
@@ -33,7 +33,7 @@ if (typeof <%= action_name_camel_case %>Function !== 'function') {
             xhr.onreadystatechange = function() {
                 if (xhr.readyState == 4 && xhr.status == 200) {
                     var response = JSON.parse(xhr.responseText);
-                    document.getElementById('<%= file_name %>-response').innerHTML = response.message;
+                    document.getElementById('<%= file_name %>-response').textContent = response.message;
                 }
             }
             xhr.send();
