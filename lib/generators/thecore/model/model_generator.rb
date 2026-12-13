@@ -104,12 +104,13 @@ module Thecore
 
       def include_opted_in_concerns_in_model(include_lines)
         model_file = File.join("app/models", class_path, "#{file_name}.rb")
-        simple_class_name = class_name.split("::").last
 
+        # The full class name, as ActiveRecord's model template writes it (`class Admin::Widget <`):
+        # anchoring on the last segment alone missed every namespaced model (thecore_generators#33).
         insert_into_file(
           model_file,
           include_lines,
-          after: /class #{Regexp.escape(simple_class_name)} < .*\n/
+          after: /^class #{Regexp.escape(class_name)} < .*\n/
         )
       end
     end

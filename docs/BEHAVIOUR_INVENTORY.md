@@ -93,7 +93,7 @@ ACME and myapp-default.
 | GEN-002 | other | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
 | GEN-003 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
 | GEN-004 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
-| GEN-005 | other | disputed: [#33](https://github.com/gabrieletassoni/thecore_generators/issues/33) | |
+| GEN-005 | other | confirmed | `test/generators/thecore/model_generator_test.rb` |
 | GEN-006 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
 | GEN-007 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
 | GEN-008 | host contract | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
@@ -130,12 +130,14 @@ is `module Api::Bar` with `cattr_accessor :json_attrs` and
 `app/models/bar.rb` reads `class Bar < ApplicationRecord` / `  include Api::Bar` /
 `  include RailsAdmin::Bar` / `  belongs_to :foo`. Each flag alone writes only its own file and line.
 
-**GEN-005 Namespaced model with concern flags.** *Today*: Given the same app, when `bin/rails g model
+**GEN-005 Namespaced model with concern flags.** Given the same app, when `bin/rails g model
 Admin::Widget name:string --with-api-concern --with-admin-concern`, then
 `app/models/concerns/api/admin/widget.rb` (`module Api::Admin::Widget`) and
-`app/models/concerns/rails_admin/admin/widget.rb` are created, the output says
-`File unchanged! Either the supplied flag value not found or the content has already been inserted!    app/models/admin/widget.rb`,
-and `app/models/admin/widget.rb` stays `class Admin::Widget < ApplicationRecord` / `end`, exit 0. *Intended* (maintainer, 2026-12-13, [#33](https://github.com/gabrieletassoni/thecore_generators/issues/33)): the include anchor is the full class name, so `include Api::Admin::Widget` / `include RailsAdmin::Admin::Widget` land after `class Admin::Widget < ApplicationRecord`.
+`app/models/concerns/rails_admin/admin/widget.rb` (`module RailsAdmin::Admin::Widget`) are created
+and `app/models/admin/widget.rb` reads `class Admin::Widget < ApplicationRecord` /
+`  include Api::Admin::Widget` / `  include RailsAdmin::Admin::Widget`, exit 0. Fixed in 3.21.0
+(#33): before it, the include anchor was the last name segment (`class Widget <`), so no include was
+written and Thor printed `File unchanged!`.
 
 **GEN-006 ATOM placement from the working directory.** Given `vendor/submodules/acme/acme.gemspec`,
 when `../../../bin/rails g model Inside name:string` runs from `vendor/submodules/acme`, then the
