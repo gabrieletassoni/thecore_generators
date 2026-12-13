@@ -1,4 +1,5 @@
 require "yaml"
+require "generators/thecore/locale_files"
 
 module Thecore
   module Generators
@@ -97,13 +98,10 @@ module Thecore
         end
       end
 
-      # Writes the RailsAdmin action's menu/title/breadcrumb locale entry
-      # (all three set to `title`, matching addRootAction.js/
-      # addMemberAction.js's mergeYaml behavior) under `admin.actions.<key>`
-      # into every *.yml file already present under config/locales — not just
-      # en.yml/it.yml, per thecore_generators#11's acceptance criteria. When
-      # the locales directory has no *.yml file yet, en.yml and it.yml are
-      # created first and then updated the same way.
+      # Writes the RailsAdmin action's menu/title/breadcrumb locale entry (all three set to
+      # `title`) under `<locale>.admin.actions.<key>` into every *.yml file already present under
+      # config/locales, for every locale the file holds (Thecore::Generators::LocaleFiles). When
+      # the directory has no *.yml file yet, en.yml and it.yml are created first.
       def write_action_locale_entries!(key, title)
         locales_dir = File.join(destination_root, "config", "locales")
         existing = Dir.exist?(locales_dir) ? Dir.children(locales_dir).select { |f| f.end_with?(".yml") } : []
@@ -112,30 +110,50 @@ module Thecore
 
         existing.sort.each do |file|
           rel_path = File.join("config", "locales", file)
-          full_path = File.join(destination_root, rel_path)
-          default_lang = File.basename(file, ".yml")
+          created = !File.exist?(File.join(destination_root, rel_path))
 
-          create_file(rel_path, "#{default_lang}:\n") unless File.exist?(full_path)
-          merge_action_locale_entry!(rel_path, default_lang, key, title)
+          create_file(rel_path, "#{File.basename(file, ".yml")}:\n") if created
+          merge_action_locale_entry!(rel_path, key, title, created: created)
         end
       end
 
-      # `lang` is the file's own single top-level key when it already has
-      # exactly one (the locale code, e.g. "en" in a Rails/Devise-style
-      # "devise.en.yml" whose filename does not equal its locale code) —
-      # falling back to `default_lang` (derived from the filename) only for
-      # an empty/freshly-created file, where there is nothing yet to read the
-      # real locale code from.
-      def merge_action_locale_entry!(rel_path, default_lang, key, title)
-        full_path = File.join(destination_root, rel_path)
-        data = YAML.load_file(full_path) || {}
-        lang = data.size == 1 ? data.keys.first : default_lang
-        data[lang] = {} unless data[lang].is_a?(Hash)
-        data[lang]["admin"] = {} unless data[lang]["admin"].is_a?(Hash)
-        data[lang]["admin"]["actions"] = {} unless data[lang]["admin"]["actions"].is_a?(Hash)
-        data[lang]["admin"]["actions"][key] = { "menu" => title, "title" => title, "breadcrumb" => title }
+      # A file that already holds the entry for every locale stays byte-identical
+      # (thecore_generators#37); a file that isn't plain YAML (aliases, dates) or holds no locale is
+      # skipped with a status line (#37, #38). A rewritten file loses comments and quoting
+      # (YAML.dump), and says so.
+      def merge_action_locale_entry!(rel_path, key, title, created: false)
+        original = File.read(File.join(destination_root, rel_path))
+        begin
+          data = LocaleFiles.load(original)
+        rescue Psych::Exception => e
+          say_status :skip, "#{rel_path} can't be loaded as plain YAML (#{e.class}): add " \
+            "#{File.basename(rel_path, ".yml").split(".").last}.admin.actions.#{key} by hand", :yellow
+          return
+        end
 
+        locales = LocaleFiles.locales_of(data, rel_path)
+        if locales.empty?
+          say_status :skip, "#{rel_path}: no locale key#{", and its name is not a locale" if data.empty?}: add " \
+            "the entry by hand if it holds translations", :yellow
+          return
+        end
+
+        missing = locales.reject { |locale| LocaleFiles.entry?(data, locale, key) }
+        return if missing.empty?
+
+        reformatted = !created && !original.strip.empty? && YAML.dump(data) != original
+        missing.each { |locale| add_action_entry(data, locale, key, title) }
         create_file(rel_path, YAML.dump(data), force: true, verbose: false)
+        return unless reformatted
+
+        say_status :reformatted, "#{rel_path}: rewritten as plain YAML (comments, quoting and layout are not kept)", :yellow
+      end
+
+      def add_action_entry(data, locale, key, title)
+        data[locale] = {} unless data[locale].is_a?(Hash)
+        data[locale]["admin"] = {} unless data[locale]["admin"].is_a?(Hash)
+        data[locale]["admin"]["actions"] = {} unless data[locale]["admin"]["actions"].is_a?(Hash)
+        data[locale]["admin"]["actions"][key] = { "menu" => title, "title" => title, "breadcrumb" => title }
       end
     end
   end

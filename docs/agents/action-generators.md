@@ -36,6 +36,13 @@ after_initialize.rb/assets.rb ensure-and-append logic and the locale-entry merge
   under `config/locales` (`en.yml`/`it.yml` are created first, and only then, when the directory
   has no locale file yet) — broader than `addRootAction.js`'s original behavior, which only ever
   touched `en.yml`/`it.yml`.
+  Files are read through `Thecore::Generators::LocaleFiles` (`locale_files.rb`, shared with
+  check_practices): `YAML.safe_load`, and the entry goes only under top-level keys that are
+  locales (`en`, `it`, `pt-BR`, or `I18n.available_locales`); an empty file uses the locale its
+  name ends with (`devise.en.yml` → `en`). A file already holding the entry for every locale stays
+  byte-identical; a file with no locale key, or that isn't plain YAML (aliases, dates), is skipped
+  with a yellow `skip` status; a rewritten file whose `YAML.dump` loses comments or quoting gets a
+  yellow `reformatted` status (thecore_generators#37, #38).
 
 ## `Thecore::Generators::ActionCompanion` (`lib/generators/thecore/action_companion.rb`)
 
