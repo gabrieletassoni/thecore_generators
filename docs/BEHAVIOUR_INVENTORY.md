@@ -1,7 +1,7 @@
 # Behaviour inventory: thecore_generators
 
 - **ATOM**: thecore_generators, release line 3 (3.20.0)
-- **Last full audit**: none
+- **Last full audit**: 2026-12-13 (every seam confirmed by the maintainer)
 - **Seams**: [Model and migration hook](#model-and-migration-hook) · [Association wiring](#association-wiring) · [Action generators](#action-generators) · [ATOM generator](#atom-generator) · [check_practices](#check_practices) · [App template](#app-template)
 
 The functional description of this ATOM and its test backlog (thecore ADR 0013). Entries are
@@ -9,8 +9,9 @@ drafted and confirmed seam by seam with the `behaviour-inventory` skill (thecore
 only `confirmed` entries drive `/tdd`, and test names start with the entry id (prefix `GEN-`).
 Inventory, tests and code change in the same commit.
 
-Phase B of the ATOM test standard (thecore#43), full audit of release line 3: drafted 2026-12-13,
-every entry `proposed` until the maintainer confirms it seam by seam.
+Phase B of the ATOM test standard (thecore#43), full audit of release line 3: drafted and confirmed
+by the maintainer on 2026-12-13 (every open question answered with its recommended option); disputed
+entries carry their ticket.
 
 **Seam map.** Every shipped file belongs to one seam. `lib/thecore_generators.rb`,
 `lib/thecore_generators/version.rb` and `lib/thecore_generators/railtie.rb` (the `:thecore` ORM
@@ -88,45 +89,20 @@ ACME and myapp-default.
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-001 | host contract | proposed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
-| GEN-002 | other | proposed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
-| GEN-003 | host contract | proposed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
-| GEN-004 | host contract | proposed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
-| GEN-005 | other | proposed | |
-| GEN-006 | host contract | proposed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
-| GEN-007 | host contract | proposed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
-| GEN-008 | host contract | proposed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
-| GEN-009 | host contract | proposed | |
-| GEN-010 | security | proposed | |
-| GEN-011 | data integrity | proposed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
-| GEN-012 | other | proposed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
-| GEN-013 | other | proposed | |
-| GEN-014 | host contract | proposed | |
-
-**Open questions**
-
-1. GEN-009 (and GEN-027, GEN-036 in the other seams), every guard error of every `thecore`
-   generator prints its message and exits **0**: Rails generators keep Thor's default
-   `exit_on_failure? == false`. The extension treats exit 0 as success, so a wrong `--atom`, an
-   invalid action name or a failed `thecore:atom` guard look successful to it. Options: (a) keep;
-   **(b) ★ recommended**: `exit_on_failure?` true on every `Thecore::Generators` class, so a
-   `Thor::Error` exits 1 (the extension already handles a non-zero exit as a failure, and nothing
-   relies on the 0); (c) only for `thecore:atom`.
-2. GEN-005, a namespaced model with `--with-api-concern`/`--with-admin-concern` gets both concern
-   files but no `include` (the insert anchor looks for `class Widget <`, the file says
-   `class Admin::Widget <`), and Thor only reports "File unchanged!". Options: (a) keep;
-   **(b) ★ recommended**: anchor on the full `class_name` (`class Admin::Widget <`), so the includes
-   land; (c) refuse the flags for namespaced models with an error.
-3. GEN-014, unknown options are ignored silently (Rails' default), so a typo such as
-   `--with-api-concen` generates without the concern. The extension also passes
-   `--non-interactive` to the action generators, which don't declare it. Options: (a) keep;
-   **(b) ★ recommended**: keep ignoring unknown options, but declare `--non-interactive` as a
-   documented no-op on the three action generators, so the extension's contract is explicit;
-   (c) `check_unknown_options!` (would break any caller passing an undeclared flag).
-4. GEN-010, `--atom=` accepts path segments (`--atom=../../x`) and resolves
-   `vendor/submodules/../../x`; only the gemspec check stops it. Options: (a) keep, the gemspec
-   check is enough for a developer tool; **(b) ★ recommended**: reject an `--atom` value that isn't
-   a plain ATOM name (`/\A[a-zA-Z0-9][\w.-]*\z/`, no `/`), with the same "No ATOM named" message.
+| GEN-001 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
+| GEN-002 | other | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
+| GEN-003 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
+| GEN-004 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
+| GEN-005 | other | disputed: [#33](https://github.com/gabrieletassoni/thecore_generators/issues/33) | |
+| GEN-006 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
+| GEN-007 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
+| GEN-008 | host contract | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
+| GEN-009 | host contract | disputed: [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32) | |
+| GEN-010 | security | disputed: [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34) | |
+| GEN-011 | data integrity | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
+| GEN-012 | other | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
+| GEN-013 | other | confirmed | |
+| GEN-014 | host contract | disputed: [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34) | |
 
 **GEN-001 Plain rails generate model is Thecore's.** Given a host app that bundles
 thecore_generators, when `bin/rails g model Foo name:string`, then the output starts with
@@ -154,12 +130,12 @@ is `module Api::Bar` with `cattr_accessor :json_attrs` and
 `app/models/bar.rb` reads `class Bar < ApplicationRecord` / `  include Api::Bar` /
 `  include RailsAdmin::Bar` / `  belongs_to :foo`. Each flag alone writes only its own file and line.
 
-**GEN-005 Namespaced model with concern flags.** Given the same app, when `bin/rails g model
+**GEN-005 Namespaced model with concern flags.** *Today*: Given the same app, when `bin/rails g model
 Admin::Widget name:string --with-api-concern --with-admin-concern`, then
 `app/models/concerns/api/admin/widget.rb` (`module Api::Admin::Widget`) and
 `app/models/concerns/rails_admin/admin/widget.rb` are created, the output says
 `File unchanged! Either the supplied flag value not found or the content has already been inserted!    app/models/admin/widget.rb`,
-and `app/models/admin/widget.rb` stays `class Admin::Widget < ApplicationRecord` / `end`, exit 0.
+and `app/models/admin/widget.rb` stays `class Admin::Widget < ApplicationRecord` / `end`, exit 0. *Intended* (maintainer, 2026-12-13, [#33](https://github.com/gabrieletassoni/thecore_generators/issues/33)): the include anchor is the full class name, so `include Api::Admin::Widget` / `include RailsAdmin::Admin::Widget` land after `class Admin::Widget < ApplicationRecord`.
 
 **GEN-006 ATOM placement from the working directory.** Given `vendor/submodules/acme/acme.gemspec`,
 when `../../../bin/rails g model Inside name:string` runs from `vendor/submodules/acme`, then the
@@ -178,17 +154,17 @@ then it is a valid ATOM (the dash-to-underscore name is accepted); a directory w
 `<dir>.gemspec` nor the underscore variant is not. `all_atom_dirs` lists valid ATOMs alphabetically
 and `[]` without `vendor/submodules`.
 
-**GEN-009 Invalid ATOM targets are refused, with exit 0.** Given `vendor/submodules/nogem/` with
+**GEN-009 Invalid ATOM targets are refused, with exit 0.** *Today*: Given `vendor/submodules/nogem/` with
 no gemspec, when `bin/rails g model Thing2 --atom=nogem`, then it prints
 `No ATOM named 'nogem' found at <app>/vendor/submodules/nogem (expected a nogem.gemspec or nogem.gemspec inside it).`,
 writes nothing and exits 0; run from inside `vendor/submodules/nogem` without `--atom`, it prints
 `<app>/vendor/submodules/nogem is under vendor/submodules/ but has no gemspec - not a valid Thecore ATOM.`,
-writes nothing, exit 0.
+writes nothing, exit 0. *Intended* (maintainer, 2026-12-13, [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32)): every `thecore` generator exits **1** after printing a guard error (`exit_on_failure?` true).
 
-**GEN-010 --atom with path segments.** Given the same app, when `bin/rails g model Thing3
+**GEN-010 --atom with path segments.** *Today*: Given the same app, when `bin/rails g model Thing3
 --atom=../../app`, then it prints `No ATOM named '../../app' found at <app>/vendor/submodules/../../app (expected a ../../app.gemspec or ../../app.gemspec inside it).`
 and writes nothing; a path that does hold a matching `<basename>.gemspec` would be accepted as the
-target (read only).
+target (read only). *Intended* (maintainer, 2026-12-13, [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34)): an `--atom` value that isn't a plain ATOM name (`/\A[a-zA-Z0-9][\w.-]*\z/`) is refused with the same `No ATOM named '<value>' found at …` message, exit 1.
 
 **GEN-011 An enclosing ATOM is never a target.** Given an `app_root` that itself sits inside some
 `vendor/submodules/<x>/` tree (an ATOM's own Dummy app, a gem's test tmp dir), when the working
@@ -204,10 +180,10 @@ bar:string --atom=acme`, then the migration lands in `vendor/submodules/acme/db/
 (`db_migrate_path` override), otherwise in the app's `db/migrate` (read only for the standalone
 attribute case; placement covered by `migration_generator_test.rb`).
 
-**GEN-014 Unknown options are ignored.** Given the same app, when `bin/rails g model Foo2
+**GEN-014 Unknown options are ignored.** *Today*: Given the same app, when `bin/rails g model Foo2
 name:string --bogus-flag --non-interactive`, then `app/models/foo2.rb` and its migration are
 created without any warning, exit 0; `bin/rails g thecore:root_action probe_x --non-interactive`
-likewise generates the action (the action generators declare no `--non-interactive`).
+likewise generates the action (the action generators declare no `--non-interactive`). *Intended* (maintainer, 2026-12-13, [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34)): unknown options stay ignored; the three action generators declare `--non-interactive` as a documented no-op.
 
 ## Association wiring
 
@@ -223,45 +199,24 @@ calls the module directly. Probed by `bin/rails g` in a scratch host (non-intera
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-015 | host contract | proposed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-016 | data integrity | proposed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-017 | other | proposed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-018 | host contract | proposed | |
-| GEN-019 | host contract | proposed | |
-| GEN-020 | host contract | proposed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-021 | host contract | proposed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-022 | other | proposed | |
-| GEN-023 | other | proposed | |
+| GEN-015 | host contract | disputed: [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36) | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
+| GEN-016 | data integrity | confirmed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
+| GEN-017 | other | confirmed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
+| GEN-018 | host contract | confirmed | |
+| GEN-019 | host contract | disputed: [#35](https://github.com/gabrieletassoni/thecore_generators/issues/35) | |
+| GEN-020 | host contract | disputed: [#35](https://github.com/gabrieletassoni/thecore_generators/issues/35) | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
+| GEN-021 | host contract | confirmed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
+| GEN-022 | other | disputed: [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36) | |
+| GEN-023 | other | disputed: [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36) | |
 
-**Open questions**
-
-1. GEN-019, a polymorphic reference (`commentable:references{polymorphic}`) is wired as if
-   `Commentable` were a model: `Commentable.send(:include, ConcernCommentable)` lands in
-   `after_initialize.rb` and the next boot of the app fails with `uninitialized constant
-   Commentable (NameError)`, so every later `bin/rails` command fails until the line is removed by
-   hand. Options: (a) keep; **(b) ★ recommended**: skip polymorphic references, with a
-   `say_status :skip` saying the inverse must be written by hand on each owner; (c) prompt for the
-   owner models.
-2. GEN-019, the same boot failure for a reference whose target model doesn't exist yet
-   (`owner:belongs_to` with no `Owner`). Options: (a) keep; (b) write the registration guarded,
-   `Owner.send(:include, ConcernOwner) if defined?(Owner)`; **(c) ★ recommended**: when
-   `model_root_for` finds the target model nowhere (app or ATOMs), write nothing and print a
-   yellow status naming the association to add later, so a migration can never break boot.
-3. GEN-022, the registration runs once in `config.after_initialize`: after a development code
-   reload `Foo` is a new class object without `ConcernFoo`, so `has_many :bars` disappears until
-   the server restarts (read only). Options: (a) keep, as ADR 0003 and GUIDE.md §4.5 describe;
-   **(b) ★ recommended**: new registrations go into a `Rails.application.config.to_prepare` block
-   (runs at boot and after every reload; existing `after_initialize.rb` lines keep working
-   untouched), with ADR 0003 amended; (c) only document the restart.
-
-**GEN-015 The inverse side is written into a generator-owned concern.** Given an app with
+**GEN-015 The inverse side is written into a generator-owned concern.** *Today*: Given an app with
 `app/models/foo.rb`, when `bin/rails g model Bar foo:references` (non-interactive), then it creates
 `config/initializers/concern_foo.rb`: the seven-line `HEADER_COMMENT` ("This file is maintained by
 thecore_generators … Do not hand-edit the generated section …"), then `module ConcernFoo` /
 `extend ActiveSupport::Concern` / `included do` / `has_many :bars` / `end`; it creates
 `config/initializers/after_initialize.rb` as `Rails.application.configure do` /
 `    config.after_initialize do` / `    end` / `end` and inserts
-`        Foo.send(:include, ConcernFoo)` after `config.after_initialize do`.
+`        Foo.send(:include, ConcernFoo)` after `config.after_initialize do`. *Intended* (maintainer, 2026-12-13, [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36)): the registration goes into a `config.to_prepare do` block of `after_initialize.rb` (created with both blocks).
 
 **GEN-016 Later references add lines, never duplicates.** Given that concern, when
 `bin/rails g model Baz foo:references`, then `    has_many :bazs` is inserted right after
@@ -282,36 +237,36 @@ stdout not a TTY, when a reference is generated, then no question is asked and t
 limited to the three answers): `has_one` writes `has_one :<owning table singular>`, `skip` writes no
 concern and no registration (read only; prompt covered by `association_wiring_test.rb`).
 
-**GEN-019 A reference to no model breaks the next boot.** Given the same app, when
+**GEN-019 A reference to no model breaks the next boot.** *Today*: Given the same app, when
 `bin/rails g model Comment commentable:references{polymorphic}`, then
 `config/initializers/concern_commentable.rb` and `Commentable.send(:include, ConcernCommentable)`
 are written, exit 0, and the next `bin/rails` command aborts with
 `after_initialize.rb:3:in 'block (2 levels) in <top (required)>': uninitialized constant Commentable (NameError)`.
 `bin/rails g migration AddOwnerToQux owner:belongs_to` with no `Owner` model does the same
-(`uninitialized constant Owner`).
+(`uninitialized constant Owner`). *Intended* (maintainer, 2026-12-13, [#35](https://github.com/gabrieletassoni/thecore_generators/issues/35)): a polymorphic reference is skipped with a status line (inverse written by hand on each owner); a reference whose target model is found nowhere writes nothing and prints a yellow status naming the association to add later.
 
-**GEN-020 The concern lives where the generator ran.** Given a reference whose target model lives
+**GEN-020 The concern lives where the generator ran.** *Today*: Given a reference whose target model lives
 in another ATOM or the host app, then the concern and registration are still written in the
 invoking app or ATOM, no gemspec or Gemfile is edited, and a yellow `dependency` status says
 `Cross-boundary reference: <Target> lives in <target>, but the generated concern was written into <own> …`
 followed by one hint: `Add a gem dependency in this ATOM's gemspec, e.g.: spec.add_dependency "<atom>"`
 (ATOM to ATOM), `Add a Gemfile dependency in the host app, e.g.: gem "<atom>", path: "vendor/submodules/<atom>"`
 (host to ATOM) or `The target model lives in the host app; confirm this ATOM is meant to reference host-app code directly …`
-(ATOM to host). A target found nowhere logs nothing.
+(ATOM to host). A target found nowhere logs nothing. *Intended* (maintainer, 2026-12-13, [#35](https://github.com/gabrieletassoni/thecore_generators/issues/35)): a target found nowhere writes nothing (GEN-019) and its status names the association to add later.
 
 **GEN-021 Where the target is looked up.** Given `model_root_for(class_name: "Foo", app_root:)`,
 then it returns the app root when `app/models/foo.rb` exists there, else the first valid ATOM
 (alphabetically) whose `app/models/foo.rb` exists, else `nil`.
 
-**GEN-022 Registration only at boot.** Given `after_initialize.rb` with
+**GEN-022 Registration only at boot.** *Today*: Given `after_initialize.rb` with
 `Foo.send(:include, ConcernFoo)`, then the module is included once, at boot; a development code
-reload gives a fresh `Foo` without it (read only).
+reload gives a fresh `Foo` without it (read only). *Intended* (maintainer, 2026-12-13, [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36)): new registrations run in `config.to_prepare` (boot and every reload); existing `after_initialize` lines keep working; ADR 0003 amended.
 
-**GEN-023 The two after_initialize writers compose.** Given `after_initialize.rb` created by an
+**GEN-023 The two after_initialize writers compose.** *Today*: Given `after_initialize.rb` created by an
 action generator (or the ATOM generator, two-space indentation, a comment inside the block), when a
 reference is wired, then the registration is inserted after the first `config.after_initialize do`
 line with eight spaces of indentation, whatever created the file (read only for the ATOM generator's
-indentation).
+indentation). *Intended* (maintainer, 2026-12-13, [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36)): the registration is inserted after the first `config.to_prepare do` line, added inside `Rails.application.configure do` when missing.
 
 ## Action generators
 
@@ -328,51 +283,18 @@ scratch app, and on a minimal generated ATOM.
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-024 | host contract | proposed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
-| GEN-025 | host contract | proposed | existing, not id-named: `test/generators/thecore/member_action_generator_test.rb` |
-| GEN-026 | host contract | proposed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
-| GEN-027 | host contract | proposed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
-| GEN-028 | other | proposed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
-| GEN-029 | other | proposed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `collection_action_generator_test.rb` |
-| GEN-030 | other | proposed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
-| GEN-031 | data integrity | proposed | |
-| GEN-032 | data integrity | proposed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
-| GEN-033 | data integrity | proposed | |
-| GEN-034 | security | proposed | |
-| GEN-035 | host contract | proposed | |
-
-**Open questions**
-
-1. GEN-031, the locale merge reloads and re-dumps every `config/locales/*.yml`: comments are lost,
-   quoting is normalised and a `---` line is added (`en.yml`'s `hello: "Hello world"` and its
-   comment lines become `---` / `en:` / `  hello: Hello world`), also in files the action has nothing
-   to do with. Options: (a) keep; **(b) ★ recommended**: write the entry only into files that
-   lack it and leave files that already have it byte-identical, and print a note that the file was
-   reformatted; (c) one file per action and locale (`config/locales/<action>.<lang>.yml`), never
-   touching existing files (check_practices would then look the key up per locale, not per file).
-2. GEN-032, a file with several locales (`multi.yml` with `en:` and `it:`) or an empty one
-   (`empty.yml`) gets a new top-level key named after the file (`multi:`, `empty:`), which is no
-   locale. Options: (a) keep; **(b) ★ recommended**: write under each top-level key that is a
-   locale (`I18n.available_locales` or a two-letter code), and skip an empty file whose name is not
-   a locale; (c) skip every file that isn't exactly one locale.
-3. GEN-033, a locale file with a YAML alias or a date stops the generator with
-   `Psych::AliasesNotEnabled` / `Psych::DisallowedClass` (exit 1) after the action, view, JS, SCSS,
-   require and precompile lines were already written. Options: (a) keep; **(b) ★ recommended**: skip
-   such a file with a yellow status naming it (the entry is added by hand), same in check_practices;
-   (c) load with `aliases: true` and the Date/Time classes (the dump then expands the aliases).
-4. GEN-034, the starter JS writes the server's `message` into `innerHTML` (root: `fetch`,
-   member/collection: XHR, and the Action Cable `received` callback), so an action that later
-   returns user data copies an HTML injection pattern. Options: (a) keep, it is a starter;
-   **(b) ★ recommended**: `textContent` in the three templates (only new files change);
-   (c) keep `innerHTML` with a comment about escaping.
-5. GEN-035, an action generated into a target without RailsAdmin or an asset pipeline breaks its
-   boot: in an ATOM generated with no `--with`, `rake test` passed (1 run) before
-   `thecore:root_action ping --atom=plain_atom` and fails after it with
-   `undefined method 'assets' for an instance of Rails::Application::Configuration (NoMethodError)`
-   (then `uninitialized constant RailsAdmin::Config`). Options: (a) keep; **(b) ★ recommended**: in
-   ATOM context, stop with a clear error when the ATOM's gemspec doesn't depend on
-   `thecore_ui_rails_admin` ("add it with `--with` / `spec.add_dependency` first"); (c) warn and
-   go on.
+| GEN-024 | host contract | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
+| GEN-025 | host contract | confirmed | existing, not id-named: `test/generators/thecore/member_action_generator_test.rb` |
+| GEN-026 | host contract | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-027 | host contract | disputed: [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-028 | other | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
+| GEN-029 | other | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-030 | other | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-031 | data integrity | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | |
+| GEN-032 | data integrity | disputed: [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37) | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
+| GEN-033 | data integrity | disputed: [#38](https://github.com/gabrieletassoni/thecore_generators/issues/38) | |
+| GEN-034 | security | disputed: [#39](https://github.com/gabrieletassoni/thecore_generators/issues/39) | |
+| GEN-035 | host contract | disputed: [#40](https://github.com/gabrieletassoni/thecore_generators/issues/40) | |
 
 **GEN-024 Root action in the host app.** Given a host app with no `after_initialize.rb`,
 `assets.rb` or locale file other than `multi.yml`/`empty.yml`, when
@@ -406,59 +328,59 @@ companions byte-identical to the root action's.
 ATOM's `assets.rb`, and, the ATOM having no locale file, `config/locales/en.yml` and `it.yml`
 (`en:` / `it:` plus the entry). Nothing is written in the host.
 
-**GEN-027 Name validation.** Given the same app, when the name is `9x`, `CamelName`, `ns/thing`
+**GEN-027 Name validation.** *Today*: Given the same app, when the name is `9x`, `CamelName`, `ns/thing`
 or `Bad-Name`, then it prints `'9x' is not a valid root action name - use snake_case, starting with
 a lowercase letter or underscore (a leading digit would make the generated \`topic: :9x\` symbol
 invalid Ruby).` (with the kind's wording: `member action`, `collection action`), writes nothing and
-exits 0; `_x` is accepted (`config/root_actions/_x.rb`).
+exits 0; `_x` is accepted (`config/root_actions/_x.rb`). *Intended* (maintainer, 2026-12-13, [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32)): the same message, writing nothing, exit **1**.
 
-**GEN-028 Re-running is idempotent.** Given `hello_world` already generated, when
+**GEN-028 Re-running is idempotent.** *Today*: Given `hello_world` already generated, when
 `thecore:root_action hello_world` again, then the four files are `identical`, and the output says
 `skip  config/initializers/after_initialize.rb already requires it` and
 `skip  config/initializers/assets.rb already has the precompile line`; the locale entry is
-rewritten with the same value.
+rewritten with the same value. *Intended* (maintainer, 2026-12-13, [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37)): files already holding the entry stay byte-identical.
 
-**GEN-029 Locale entry shape and target files.** Given locale files, when an action `hello_world`
+**GEN-029 Locale entry shape and target files.** *Today*: Given locale files, when an action `hello_world`
 is generated, then every `config/locales/*.yml` gets
 `<lang>.admin.actions.hello_world = { menu: "Hello World", title: "Hello World", breadcrumb: "Hello World" }`
 (title: the name split on `_` and capitalised), where `<lang>` is the file's single top-level key
 (`devise.en.yml` → `en`) or, otherwise, the file name without `.yml`; with no `*.yml` at all,
-`en.yml` and `it.yml` are created first.
+`en.yml` and `it.yml` are created first. *Intended* (maintainer, 2026-12-13, [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37)): the entry goes under every top-level key that is a locale; an empty file uses its name's locale (`devise.en.yml` → `en`) or is skipped.
 
 **GEN-030 Missing after_initialize.rb and assets.rb are created.** Given neither file, then
 `after_initialize.rb` is created from the four-space skeleton and `assets.rb` from the commented
 `# PLEASE, uncomment if needed.` example before their lines are added; existing files only get the
 line appended or inserted.
 
-**GEN-031 Locale files are re-serialised.** Given `config/locales/en.yml` with comment lines and
+**GEN-031 Locale files are re-serialised.** *Today*: Given `config/locales/en.yml` with comment lines and
 `  hello: "Hello world"`, when an action is generated, then the file becomes `---` / `en:` /
 `  hello: Hello world` / `  admin:` / `    actions:` / `      do_it:` / `        menu: Do It` /
-`        title: Do It` / `        breadcrumb: Do It`, comments gone.
+`        title: Do It` / `        breadcrumb: Do It`, comments gone. *Intended* (maintainer, 2026-12-13, [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37)): a file already holding the entry stays byte-identical; a rewritten file whose re-dump loses formatting gets a status line saying so.
 
-**GEN-032 Multi-locale and empty files get a file-named key.** Given `multi.yml` = `en:` `a: 1`,
+**GEN-032 Multi-locale and empty files get a file-named key.** *Today*: Given `multi.yml` = `en:` `a: 1`,
 `it:` `a: 2` and an empty `empty.yml`, when `thecore:root_action hello_world`, then `multi.yml`
 keeps `en`/`it` and gains `multi: admin: actions: hello_world: …`, and `empty.yml` becomes
-`--- empty: admin: actions: hello_world: …`.
+`--- empty: admin: actions: hello_world: …`. *Intended* (maintainer, 2026-12-13, [#37](https://github.com/gabrieletassoni/thecore_generators/issues/37)): `multi.yml` gets the entry under `en` and `it`; `empty.yml` (not a locale name) is skipped with a status line.
 
-**GEN-033 An unloadable locale file stops the run half-way.** Given `it.yml` containing
+**GEN-033 An unloadable locale file stops the run half-way.** *Today*: Given `it.yml` containing
 `hello: &h "Ciao"` / `hi: *h`, when `thecore:member_action do_it`, then the action file, the three
 companions, the require line and `assets.rb` are written, `devise.en.yml` and `en.yml` are rewritten,
 and the run ends with `Psych::AliasesNotEnabled` (exit 1), leaving `it.yml` and the files after it
-untouched; a date value (`d: 2026-01-01`) ends it with `Psych::DisallowedClass`.
+untouched; a date value (`d: 2026-01-01`) ends it with `Psych::DisallowedClass`. *Intended* (maintainer, 2026-12-13, [#38](https://github.com/gabrieletassoni/thecore_generators/issues/38)): such a file is skipped with a yellow status naming it, and the run goes on.
 
-**GEN-034 Starter JS renders server text as HTML.** Given the generated JS, then the response
+**GEN-034 Starter JS renders server text as HTML.** *Today*: Given the generated JS, then the response
 `message` (and the Action Cable `data["message"]` for topic `<name>`) is assigned to
 `document.getElementById('<name>-response').innerHTML`; the handler is attached on `turbo:load`,
 subscribes once to `ActivityLogChannel` through `App.cable`, and reads the URL from the button's
-`data-url`.
+`data-url`. *Intended* (maintainer, 2026-12-13, [#39](https://github.com/gabrieletassoni/thecore_generators/issues/39)): `textContent` in the three templates.
 
-**GEN-035 Generated actions need RailsAdmin and an asset pipeline.** Given a target whose boot has
+**GEN-035 Generated actions need RailsAdmin and an asset pipeline.** *Today*: Given a target whose boot has
 no `config.assets` (a Dummy app without asset gem and without the ATOM generator's stub) or no
 RailsAdmin, when an action is generated there, then its next boot fails with
 `undefined method 'assets' for an instance of Rails::Application::Configuration (NoMethodError)`
 from `config/initializers/assets.rb`, and with `uninitialized constant RailsAdmin::Config` from the
 required action file once assets are stubbed. In a Thecore host app (Sprockets + RailsAdmin) both
-load.
+load. *Intended* (maintainer, 2026-12-13, [#40](https://github.com/gabrieletassoni/thecore_generators/issues/40)): in ATOM context the action generators stop with a clear error (exit 1) when the gemspec doesn't depend on `thecore_ui_rails_admin` (directly or through the host lockfile).
 
 ## ATOM generator
 
@@ -479,63 +401,26 @@ suite does) and in a Dummy-app-shaped host with `bin/rails`.
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-036 | host contract | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-037 | other | proposed | |
-| GEN-038 | host contract | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-039 | host contract | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-040 | host contract | proposed | |
-| GEN-041 | host contract | proposed | |
-| GEN-042 | data integrity | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-043 | host contract | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-044 | other | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-045 | security | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-046 | security | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-047 | security | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-048 | other | proposed | |
-| GEN-049 | other | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-050 | external integrations | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-051 | security | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-052 | host contract | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
-| GEN-053 | other | proposed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-036 | host contract | disputed: [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-037 | other | confirmed | |
+| GEN-038 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-039 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-040 | host contract | disputed: [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41) | |
+| GEN-041 | host contract | confirmed | |
+| GEN-042 | data integrity | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-043 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-044 | other | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-045 | security | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-046 | security | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-047 | security | disputed: [#43](https://github.com/gabrieletassoni/thecore_generators/issues/43) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-048 | other | disputed: [#42](https://github.com/gabrieletassoni/thecore_generators/issues/42) | |
+| GEN-049 | other | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-050 | external integrations | disputed: [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-051 | security | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-052 | host contract | confirmed | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
+| GEN-053 | other | disputed: [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41) | existing, not id-named: `test/generators/thecore/atom_generator_test.rb` |
 
-**Open questions**
-
-1. GEN-040, in a host app (any directory with a standard `bin/rails` above `vendor/submodules`),
-   `bundle exec rails plugin new probe_atom …` is delegated by Rails' `AppLoader` to the host's
-   `bin/rails`, which runs from the host root: the engine is created at `<host>/probe_atom/`, then
-   the generator stops with `The file <host>/vendor/submodules/probe_atom/test/dummy/config/boot.rb
-   does not appear to exist`, exit 0, leaving `<host>/probe_atom/` and
-   `vendor/submodules/probe_atom/test/dummy/config/database.yml` behind. The suite misses it because
-   its destination has no `bin/rails` (CLAUDE.md's "exe/rails walks up" gotcha), and the extension's
-   Create ATOM runs exactly in a host. Options: (a) keep; **(b) ★ recommended**: pass the absolute
-   path, `rails plugin new #{Shellwords.escape(File.join(destination_root, atom_root))}`, which lands
-   in the right place from any working directory, plus an end-to-end test from a host with
-   `bin/rails`; (c) run `Rails::Generators::PluginGenerator` in-process.
-2. GEN-048, free text reaches `gsub_file` replacement strings unescaped: `--summary='Sum \0 with …'`
-   gives the module comment `# Sum module ProbeAtom with "q" #{x}` (`\0` replaced by the matched
-   text); the author in `MIT-LICENSE` takes the same path (read only). Options: (a) keep; **(b) ★
-   recommended**: use the block form of `gsub_file` (no backreference expansion) in
-   `prepare_sources_for_lint` and `write_licence_file`.
-3. GEN-037, `NAME_PATTERN` allows hyphens, but Rails' `file_name` underscores the name first:
-   `thecore:atom my-atom` creates `vendor/submodules/my_atom` and gem `my_atom`. Options:
-   **(a) ★ recommended**: keep the underscoring (gem names with `_` are the convention for new
-   ATOMs) and say so in the option help and docs; (b) keep the hyphenated name for the directory
-   and gem, as `thecore-example-overrides` has.
-4. GEN-047, the ATOM's `.gitignore` has no `.env*` or `*.key` entry (the Dummy app's runtime files
-   and `Gemfile.lock` are covered). Options: (a) keep, an ATOM has no secrets; **(b) ★ recommended**:
-   add `/.env*` and `/test/dummy/config/*.key`, a cheap guard that changes no existing ATOM.
-5. GEN-046, the GitHub caller runs on `push` to every branch with `permissions: contents: write`
-   and passes the publish key to the line's workflow; the GitLab caller `include: remote:`s the
-   line's moving branch `atom-ci/v3` (ADR 0011 chose branch refs over SHA pins). Options:
-   **(a) ★ recommended**: keep, it is the line README's caller and every ATOM on the line has it
-   (the line publishes only from `release/3`); (b) restrict `push:` to `release/3` (feature-branch
-   pushes would then run CI only through their pull request).
-6. GEN-053, a failed `CLAUDE.md` fetch aborts after `rails plugin new` and every file edit, so the
-   half-generated ATOM blocks a retry with the same name until removed by hand. Options: (a) keep,
-   the message says so; **(b) ★ recommended**: fetch `CLAUDE.md` into memory before
-   `rails plugin new` and write it later, so a fetch failure creates nothing.
-
-**GEN-036 Guards run before anything is written.** Given a host root, then, in this order and each
+**GEN-036 Guards run before anything is written.** *Today*: Given a host root, then, in this order and each
 writing nothing: a name not matching `/\A[a-z][a-z0-9_-]*\z/` (`'bad name'`) prints
 `'bad name' is not a valid ATOM name - use lowercase letters, digits, underscores, or hyphens, starting with a letter (e.g. tcp_debugger).`;
 no `vendor/submodules` prints `vendor/submodules does not exist under <root> - run \`rails generate thecore:atom\` from a Thecore host app root …`;
@@ -544,7 +429,7 @@ an existing `vendor/submodules/<name>` prints `vendor/submodules/<name> already 
 non-interactively, missing or invalid fields print
 `Missing required flags for --non-interactive: --summary, --description, --author, --email, --url`
 (only the failing ones; email must contain `@`, url must start with `http`). Through `bin/rails g`
-every one exits 0.
+every one exits 0. *Intended* (maintainer, 2026-12-13, [#32](https://github.com/gabrieletassoni/thecore_generators/issues/32)): every guard exits **1** through `bin/rails g`.
 
 **GEN-037 Names are underscored.** Given `thecore:atom my-atom`, then the ATOM is
 `vendor/submodules/my_atom`, gem `my_atom`, and the host Gemfile gets
@@ -568,12 +453,12 @@ both before `rails plugin new`. Names are split on `,`, stripped, de-duplicated;
 A dependency the host resolves from a gem server other than rubygems.org adds
 `source "<server>" do` / `  gem "<name>"` / `end` to the ATOM's Gemfile.
 
-**GEN-040 The engine is created with rails plugin new.** Given a destination with no `bin/rails`
+**GEN-040 The engine is created with rails plugin new.** *Today*: Given a destination with no `bin/rails`
 above `vendor/submodules`, then it runs, from `vendor/submodules`,
 `bundle exec rails plugin new <name> -fG --skip-gemfile-entry --skip-hotwire --full --database=postgresql --skip-ci`
 (abort on failure). Given a host with a standard `bin/rails`, the same command is executed by the
 host's `bin/rails` from the host root: the engine lands in `<host>/<name>/` and the run stops at
-`The file <host>/vendor/submodules/<name>/test/dummy/config/boot.rb does not appear to exist`, exit 0.
+`The file <host>/vendor/submodules/<name>/test/dummy/config/boot.rb does not appear to exist`, exit 0. *Intended* (maintainer, 2026-12-13, [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41)): `rails plugin new` gets the ATOM's absolute path and lands in `vendor/submodules/<name>` from any working directory; an end-to-end test runs from a host with `bin/rails`.
 
 **GEN-041 The Dummy app's host pieces follow the dependencies.** Given no `--with`, then the Dummy
 app gets only the PostgreSQL `database.yml` (host `ENV.fetch("PGHOST", "db")`, port 5432, user and
@@ -630,17 +515,17 @@ and one job `uses: gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci
 and `…/ci/gitlab/atom-ci.yml` with `ATOM_CI_PUBLISH_TARGET` `rubygems` or `https://gems.example.com/`.
 No licence gate input (report-only).
 
-**GEN-047 Lint and ignore files.** Given a successful run, then `.rubocop.yml` inherits
+**GEN-047 Lint and ignore files.** *Today*: Given a successful run, then `.rubocop.yml` inherits
 `https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/rubocop.yml` and disables
 `Gemspec/RequireMFA`, `.rubocop` is `--ignore-parent-exclusion`, and `.gitignore` lists
 `Gemfile.lock`, `.rubocop-https*`, `/.atom-ci/`, `Gemfile.atom-ci*`, `/sbom/`, `/licences/`,
 `/coverage/`, `/.bundle/`, `/pkg/`, `*.gem`, `/tmp/`, `/log/*.log`, `/test/dummy/db/*.sqlite3`,
-`/test/dummy/log/*.log`, `/test/dummy/storage/`, `/test/dummy/tmp/` (no `.env*`, no `*.key`).
+`/test/dummy/log/*.log`, `/test/dummy/storage/`, `/test/dummy/tmp/` (no `.env*`, no `*.key`). *Intended* (maintainer, 2026-12-13, [#43](https://github.com/gabrieletassoni/thecore_generators/issues/43)): `.gitignore` also lists `/.env*` and `/test/dummy/config/*.key`.
 
-**GEN-048 Free text in generated Ruby.** Given `--summary='Sum \0 with "q" #{x}'`, then
+**GEN-048 Free text in generated Ruby.** *Today*: Given `--summary='Sum \0 with "q" #{x}'`, then
 `lib/probe_atom.rb` gets the comment `# Sum module ProbeAtom with "q" #{x}` above `module ProbeAtom`
 (whitespace runs collapsed to one space, `\0` expanded to the matched `module ProbeAtom`); the
-empty engine route block gets `# This ATOM's routes.`.
+empty engine route block gets `# This ATOM's routes.`. *Intended* (maintainer, 2026-12-13, [#42](https://github.com/gabrieletassoni/thecore_generators/issues/42)): the block form of `gsub_file`: the text is written as given.
 
 **GEN-049 Lint autocorrect with the host's rubocop.** Given `rubocop` and `rubocop-rails` in the
 running bundle, then `BUNDLE_GEMFILE=<running Gemfile> bundle exec rubocop -A --format quiet` runs in
@@ -648,11 +533,11 @@ the ATOM (`36 files inspected, 186 offenses detected, 186 offenses corrected`); 
 print a yellow `lint` status. Without them it prints
 `rubocop and rubocop-rails are not in this app's bundle: run \`rubocop -A\` in vendor/submodules/<name> before the first push (the ATOM CI line lints every push)`.
 
-**GEN-050 CLAUDE.md from thecore samples.** Given `THECORE_SAMPLES_SOURCE` unset or blank, then
+**GEN-050 CLAUDE.md from thecore samples.** *Today*: Given `THECORE_SAMPLES_SOURCE` unset or blank, then
 `CLAUDE.md` is fetched from
 `https://raw.githubusercontent.com/gabrieletassoni/thecore/master/samples/ATOM_CLAUDE.md`
 (a trailing `/` on the variable is tolerated; a non-http value is a local directory). A failure
-aborts (SystemExit) with `Failed to fetch ATOM_CLAUDE.md from <source> (<class>: <message>) -- aborting the thecore:atom generator. Set THECORE_SAMPLES_SOURCE to override the source. If this left a partially-generated directory behind, remove it before retrying.`
+aborts (SystemExit) with `Failed to fetch ATOM_CLAUDE.md from <source> (<class>: <message>) -- aborting the thecore:atom generator. Set THECORE_SAMPLES_SOURCE to override the source. If this left a partially-generated directory behind, remove it before retrying.` *Intended* (maintainer, 2026-12-13, [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41)): the fetch happens before anything is written, and the message no longer mentions a partial directory.
 
 **GEN-051 Local git repository with escaped identity.** Given `--author='A \1 "B"' --email=a@b`,
 then it runs `git init -q -b release/3`, `git add -A` and
@@ -667,10 +552,10 @@ gem line inside the private `source` block when `--gem-host` is set). A failed c
 given an existing `gem "probe_atom"…` line it prints
 `skip  Gemfile already declares 'probe_atom' - not adding a second entry`.
 
-**GEN-053 A late failure leaves the ATOM half-made.** Given a failure after `rails plugin new`
+**GEN-053 A late failure leaves the ATOM half-made.** *Today*: Given a failure after `rails plugin new`
 (the `CLAUDE.md` fetch, or GEN-040's missing `boot.rb`), then the partial
 `vendor/submodules/<name>` stays and a retry with the same name is refused by GEN-036's
-"already exists" guard until it is removed by hand.
+"already exists" guard until it is removed by hand. *Intended* (maintainer, 2026-12-13, [#41](https://github.com/gabrieletassoni/thecore_generators/issues/41)): `CLAUDE.md` is fetched into memory before `rails plugin new`, so its failure creates nothing.
 
 ## check_practices
 
@@ -686,49 +571,32 @@ ten host clones (`Thecore::CheckPractices.run(app_root:)`, no `--fix`).
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-054 | host contract | proposed | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
-| GEN-055 | host contract | proposed | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
-| GEN-056 | other | proposed | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
-| GEN-057 | other | proposed | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
-| GEN-058 | other | proposed | existing, not id-named: `test/tasks/check_practices_actions_test.rb` |
-| GEN-059 | data integrity | proposed | existing, not id-named: `test/tasks/check_practices_actions_test.rb` |
-| GEN-060 | other | proposed | |
-| GEN-061 | host contract | proposed | |
+| GEN-054 | host contract | disputed: [#45](https://github.com/gabrieletassoni/thecore_generators/issues/45) | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
+| GEN-055 | host contract | confirmed | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
+| GEN-056 | other | disputed: [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44) | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
+| GEN-057 | other | confirmed | existing, not id-named: `test/tasks/check_practices_task_test.rb` |
+| GEN-058 | other | disputed: [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44) | existing, not id-named: `test/tasks/check_practices_actions_test.rb` |
+| GEN-059 | data integrity | confirmed | existing, not id-named: `test/tasks/check_practices_actions_test.rb` |
+| GEN-060 | other | disputed: [#38](https://github.com/gabrieletassoni/thecore_generators/issues/38) | |
+| GEN-061 | host contract | disputed: [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44) | |
 
-**Open questions**
-
-1. GEN-061, no real host passes: MyApp ACME 33 violations, myfleet-default 73,
-   mystore-default 87, … only mystore-acme 0. Most come from ATOMs that have no actions
-   but lack `after_initialize.rb`/`assets.rb` (model_driven_api in every host) and from
-   hand-written actions whose companions differ from the starter templates. Options: (a) keep the
-   rules and fix the fleet; **(b) ★ recommended**: require `after_initialize.rb`/`assets.rb` only in
-   roots that have at least one action, and report companion marker misses as warnings, so the
-   audit flags real breakage; (c) drop the Scaffold Files check.
-2. GEN-054, warnings alone (`missing_action_locale_entry`) make the task exit 1, like errors.
-   Options: (a) keep; **(b) ★ recommended**: exit 1 only when an `error` remains (the extension
-   already reads the JSON regardless of the exit status).
-3. GEN-060, a locale file with an alias or a date crashes the whole audit
-   (`Psych::AliasesNotEnabled`, `Psych::DisallowedClass`). Options: (a) keep; **(b) ★
-   recommended**: report it as one `unreadable_locale_file` warning (not fixable) and go on, as in
-   the action generators' question 3.
-
-**GEN-054 Task contract.** Given violations, when `rails thecore:check_practices`, then it prints
+**GEN-054 Task contract.** *Today*: Given violations, when `rails thecore:check_practices`, then it prints
 them grouped by file (`<file>:` then `  [ERROR] <message>` / `  [WARNING] <message>`, files sorted)
 and exits 1; with none it prints `✅ No violations found.` and exits 0. `-- --json` prints
 `{"violations":[{"file":…,"line":0,"message":…,"severity":"error"|"warning","fixable":…,"code":…}]}`
 (`line` is always 0). Flags must follow `--`; an unknown flag raises `OptionParser::InvalidOption`
-(read only).
+(read only). *Intended* (maintainer, 2026-12-13, [#45](https://github.com/gabrieletassoni/thecore_generators/issues/45)): exit 1 only when an `error` remains.
 
 **GEN-055 Scope.** Given no `--atom`, then the host root and every valid ATOM under
 `vendor/submodules/` (alphabetically) are scanned; `--atom=NAME` scans only that ATOM; an unknown
 name aborts with `No ATOM named 'nope' found at <root>/vendor/submodules/nope (expected a nope.gemspec or nope.gemspec inside it).`,
 exit 1. ATOMs bundled from a gem server are not scanned.
 
-**GEN-056 Scaffold Files.** Given a root, then a missing `config/initializers/after_initialize.rb`
+**GEN-056 Scaffold Files.** *Today*: Given a root, then a missing `config/initializers/after_initialize.rb`
 or `assets.rb` is `Missing Scaffold File: after_initialize.rb` (`missing_after_initialize`,
 `missing_assets`), and one without `Rails.application.configure do` /
 `Rails.application.config.assets.precompile` (a commented line counts) is
-`<file> is missing the \`<marker>\` marker` (`missing_<x>_marker`); all errors, never fixable.
+`<file> is missing the \`<marker>\` marker` (`missing_<x>_marker`); all errors, never fixable. *Intended* (maintainer, 2026-12-13, [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44)): the two files are required only in roots with at least one action.
 
 **GEN-057 Models.** Given `app/models/foo.rb` with no concern include, then no model violation
 (ADR 0001). Given `include Api::Foo` and `include RailsAdmin::Foo` with only
@@ -738,7 +606,7 @@ or `assets.rb` is `Missing Scaffold File: after_initialize.rb` (`missing_after_i
 `Foo: includes RailsAdmin::Foo but its concern file is missing` (`orphan_rails_admin_include`);
 `include Api::FooBar` does not count as `Api::Foo`. None is fixable.
 
-**GEN-058 Actions.** Given action files in `config/<kind>s/` (host) or `lib/<kind>s/` (ATOM),
+**GEN-058 Actions.** *Today*: Given action files in `config/<kind>s/` (host) or `lib/<kind>s/` (ATOM),
 then: a file without `RailsAdmin::Config::Actions.add_action` or `http_methods` is
 `action_file_missing_marker` (not fixable); a missing view/JS/SCSS companion is
 `missing_companion_view|js|scss` (fixable: regenerated from that kind's own template); a companion
@@ -748,24 +616,24 @@ existing `after_initialize.rb` is `missing_action_require_line` (fixable); a loc
 `<lang>.admin.actions.<name>` is a `warning` `missing_action_locale_entry` (fixable, written into
 every locale file). Probe: after deleting `hello_world.js` and adding `fr.yml`, the scan reports
 `missing_companion_js` and two `missing_action_locale_entry` for `fr.yml`; `--fix` recreates the
-JS and the entries and the re-scan is `[]`.
+JS and the entries and the re-scan is `[]`. *Intended* (maintainer, 2026-12-13, [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44)): `companion_*_missing_marker` are warnings.
 
 **GEN-059 Fixes land in the root they were found in.** Given `--fix`, then each fix runs with
 `destination_root` set to the violation's root (host or ATOM), even when the process's working
 directory is inside another ATOM; a companion shared by two kinds with the same name is created
 once, without a collision prompt; an existing file is never overwritten.
 
-**GEN-060 Unloadable locale files crash the audit.** Given a `config/locales/*.yml` with
+**GEN-060 Unloadable locale files crash the audit.** *Today*: Given a `config/locales/*.yml` with
 `a: &x 1` / `b: *x`, then `Thecore::CheckPractices.run` raises `Psych::AliasesNotEnabled`; with
-`d: 2026-01-01` it raises `Psych::DisallowedClass`.
+`d: 2026-01-01` it raises `Psych::DisallowedClass`. *Intended* (maintainer, 2026-12-13, [#38](https://github.com/gabrieletassoni/thecore_generators/issues/38)): one non-fixable `unreadable_locale_file` warning per such file, and the audit goes on.
 
-**GEN-061 The fleet today.** Given the release/3 checkouts on 2026-12-13, then the scan reports
+**GEN-061 The fleet today.** *Today*: Given the release/3 checkouts on 2026-12-13, then the scan reports
 MyApp ACME 33 (`missing_after_initialize` 4, `missing_assets` 8, `companion_view_missing_marker` 6,
 `missing_companion_js` 4, `missing_companion_scss` 4, `missing_action_locale_entry` 4, …),
 myshop-default 18, myshop-globex 13, mysensor-default 10, mylabel-default 4, myapp-default 16,
 myfleet-default 73, mystore-bancolini 86, mystore-default 87, mystore-initech 71,
 mystore-acme 0; `vendor/submodules/model_driven_api` lacks both scaffold files in every host
-that has it.
+that has it. *Intended* (maintainer, 2026-12-13, [#44](https://github.com/gabrieletassoni/thecore_generators/issues/44)): roots without actions need no scaffold files and companion marker misses are warnings, so the audit flags real breakage.
 
 ## App template
 
@@ -781,38 +649,17 @@ scripts that `thecore` `samples/devcontainer/` copies. Probed with `rails new my
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-062 | host contract | proposed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-063 | host contract | proposed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-064 | host contract | proposed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-065 | security | proposed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-066 | security | proposed | |
-| GEN-067 | data integrity | proposed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-068 | host contract | proposed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-069 | other | proposed | existing, not id-named: `test/templates/app_template_test.rb` |
-| GEN-070 | host contract | proposed | existing, not id-named: `test/templates/app_template_test.rb` (S3, opt-in) |
+| GEN-062 | host contract | disputed: [#48](https://github.com/gabrieletassoni/thecore_generators/issues/48) | existing, not id-named: `test/templates/app_template_test.rb` |
+| GEN-063 | host contract | confirmed | existing, not id-named: `test/templates/app_template_test.rb` |
+| GEN-064 | host contract | confirmed | existing, not id-named: `test/templates/app_template_test.rb` |
+| GEN-065 | security | disputed: [#46](https://github.com/gabrieletassoni/thecore_generators/issues/46) | existing, not id-named: `test/templates/app_template_test.rb` |
+| GEN-066 | security | confirmed | |
+| GEN-067 | data integrity | confirmed | existing, not id-named: `test/templates/app_template_test.rb` |
+| GEN-068 | host contract | confirmed | existing, not id-named: `test/templates/app_template_test.rb` |
+| GEN-069 | other | disputed: [#47](https://github.com/gabrieletassoni/thecore_generators/issues/47) | existing, not id-named: `test/templates/app_template_test.rb` |
+| GEN-070 | host contract | confirmed | existing, not id-named: `test/templates/app_template_test.rb` (S3, opt-in) |
 
-**Open questions**
-
-1. GEN-065, the template fetches the devcontainer files (five of them made executable and run on the
-   developer's machine by `initializeCommand`), CI files and `CLAUDE.md` from `thecore`'s moving
-   `master` branch, with no integrity check. Options: (a) keep, as ADR 0005 decided (one source of
-   truth); **(b) ★ recommended**: fetch from a `thecore` tag or commit pinned in the template and
-   bumped with each template release (a template release is the review point); (c) keep `master`
-   but verify a checksum list fetched from the same pin.
-2. GEN-069, with `THECORE_APP_TEMPLATE_NON_INTERACTIVE` set and
-   `THECORE_APP_TEMPLATE_RUN_INSTALLERS` missing or invalid, the template aborts (exit 1) only after
-   the Gemfile edits, the removed files and every sample were written. Options: (a) keep;
-   **(b) ★ recommended**: validate the two variables first, before any write.
-3. GEN-062, the template pins `gem "thecore_generators", "~> 3.13"`, while the extension's guard
-   writes `~> 3.19` (first `thecore:atom` with `--with`) and the two hosts have `~> 3.2`.
-   Options: (a) keep; **(b) ★ recommended**: `~> 3.19` in the template, as the extension (3.19+ is
-   published, nothing older supports the documented `--with`); (c) also raise the two hosts'
-   requirement to `~> 3.19` (their lockfiles already resolve 3.20.0).
-4. GEN-065, the template's own fetch doesn't strip a trailing `/` from `THECORE_SAMPLES_SOURCE`
-   (`…/samples/` + `/CLAUDE.md`), unlike `SampleFetcher`. Options: (a) keep;
-   **(b) ★ recommended**: `chomp("/")` as in `SampleFetcher`.
-
-**GEN-062 Gemfile stack.** Given `rails new myapp … -m <template>`, then the Gemfile ends with
+**GEN-062 Gemfile stack.** *Today*: Given `rails new myapp … -m <template>`, then the Gemfile ends with
 `gem "devise"`, `gem "cancancan"`, `gem "rails_admin"`, `gem "sassc-rails"`,
 `gem "model_driven_api", "~> 3.13", ">= 3.13.2"`, `gem "thecore_ui_rails_admin", "~> 3.8", ">= 3.8.7"`,
 `gem "thecore_backend_commons", "~> 3.16"`, `gem "thecore_background_jobs", "~> 3.3"`,
@@ -822,7 +669,7 @@ scripts that `thecore` `samples/devcontainer/` copies. Probed with `rails new my
 `thecore_dataentry_commons`); Rails' lines become `gem "rails", "~> 8.1.4", ">= 8.1.4.1"` and
 `gem "puma", ">= 7.2.1"`, and `propshaft` becomes `gem "sprockets-rails"` (layout
 `stylesheet_link_tag "application"`, `app/assets/config/manifest.js` written). No `solid_cache`,
-`solid_queue`, `solid_cable`, `kamal` or `thruster` line remains.
+`solid_queue`, `solid_cable`, `kamal` or `thruster` line remains. *Intended* (maintainer, 2026-12-13, [#48](https://github.com/gabrieletassoni/thecore_generators/issues/48)): `gem "thecore_generators", "~> 3.19", group: :development`.
 
 **GEN-063 Rails 8 defaults removed.** Given the same run, then there is no root `Dockerfile`,
 `bin/docker-entrypoint`, `bin/thrust` or `config/deploy.yml`; the production section of
@@ -838,7 +685,7 @@ explanatory text.
 `production: adapter: solid_cable, polling_interval: 0.1.seconds, message_retention: 1.day`
 (byte-identical to thecore_backend_commons' installer template).
 
-**GEN-065 Samples from thecore.** Given `THECORE_SAMPLES_SOURCE` unset or blank, then it fetches,
+**GEN-065 Samples from thecore.** *Today*: Given `THECORE_SAMPLES_SOURCE` unset or blank, then it fetches,
 with `force: true`, from `https://raw.githubusercontent.com/gabrieletassoni/thecore/master/samples/`:
 `.devcontainer/` `devcontainer.json`, `docker-compose.yml`, `Dockerfile`, `create-db-user.sql`,
 `link-host-home.sh`, `check-plugins.sh`, `heal-stale-containers.sh`, `github-accounts.sh`,
@@ -847,7 +694,7 @@ with `force: true`, from `https://raw.githubusercontent.com/gabrieletassoni/thec
 `script/security_summary.rb`, `test/script/security_summary_test.rb`,
 `test/application_system_test_case.rb`, `test/system/sign_in_test.rb`, `CLAUDE.md`, `AGENTS.md`,
 `docs/agents/{issue-tracker,triage-labels,domain}.md`. A non-http value is a local directory; a
-failed fetch aborts with `Failed to fetch <file> from <source> (<class>: <message>) -- aborting the app template. Set THECORE_SAMPLES_SOURCE to override the source.`
+failed fetch aborts with `Failed to fetch <file> from <source> (<class>: <message>) -- aborting the app template. Set THECORE_SAMPLES_SOURCE to override the source.` *Intended* (maintainer, 2026-12-13, [#46](https://github.com/gabrieletassoni/thecore_generators/issues/46)): samples come from a thecore tag pinned in the template; a trailing `/` on `THECORE_SAMPLES_SOURCE` is stripped.
 
 **GEN-066 Ignore files.** Given the same run, then `.devcontainer/.gitignore` is `/.env` (the
 per-host docker socket gid), and the template writes no root `.gitignore`: with `--skip-git` (as
@@ -862,14 +709,14 @@ replaces its path with `/myapp_test`; skipped when `--skip-test` wrote no helper
 `--asset-pipeline` other than `sprockets`, then a yellow warning says the template assumes
 `--asset-pipeline=sprockets` (read only).
 
-**GEN-069 Non-interactive switches.** Given `THECORE_APP_TEMPLATE_NON_INTERACTIVE=1` and no
+**GEN-069 Non-interactive switches.** *Today*: Given `THECORE_APP_TEMPLATE_NON_INTERACTIVE=1` and no
 `THECORE_APP_TEMPLATE_RUN_INSTALLERS`, then it aborts with
 `THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS is not -- set it to "true" or "false" …`,
 exit 1; with `RUN_INSTALLERS=maybe` it aborts with
 `THECORE_APP_TEMPLATE_RUN_INSTALLERS must be "true" or "false", got "maybe".`, exit 1; `true`/`false`
 (any case, stripped) decide without a prompt. In both abort cases every earlier write is already on
 disk. Without the first variable it asks
-`Run \`bundle install\` and the standard installer generators (…) now? (y/n)`.
+`Run \`bundle install\` and the standard installer generators (…) now? (y/n)`. *Intended* (maintainer, 2026-12-13, [#47](https://github.com/gabrieletassoni/thecore_generators/issues/47)): the two variables are checked (and the question asked) before any write.
 
 **GEN-070 Installer chain.** Given installers on, then after the bundle it runs, aborting on the
 first failure: `bundle install`, `devise:install --orm=active_record`, a commented
