@@ -53,26 +53,26 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
   setup :create_host_gemfile!
   teardown :restore_samples_source!
 
-  test "fails with a clear error when vendor/submodules doesn't exist yet" do
+  test "GEN-036 fails with a clear error when vendor/submodules doesn't exist yet" do
     FileUtils.rm_rf(File.join(destination_root, "vendor"))
 
     error = assert_raises(Thor::Error) { run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS, debug: true }
     assert_match(/vendor\/submodules does not exist/, error.message)
   end
 
-  test "rejects a name with shell metacharacters or spaces instead of word-splitting into the shell-out" do
+  test "GEN-036 rejects a name with shell metacharacters or spaces instead of word-splitting into the shell-out" do
     error = assert_raises(Thor::Error) { run_generator ["tcp debugger"] + NON_INTERACTIVE_ARGS, debug: true }
     assert_match(/not a valid ATOM name/, error.message)
   end
 
-  test "refuses to overwrite an existing vendor/submodules entry with the same name" do
+  test "GEN-036 refuses to overwrite an existing vendor/submodules entry with the same name" do
     FileUtils.mkdir_p(File.join(destination_root, "vendor", "submodules", "tcp_debugger"))
 
     error = assert_raises(Thor::Error) { run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS, debug: true }
     assert_match(/tcp_debugger already exists/, error.message)
   end
 
-  test "--non-interactive without the required flags aborts, listing exactly what's missing" do
+  test "GEN-036 GEN-038 --non-interactive without the required flags aborts, listing exactly what's missing" do
     error = assert_raises(Thor::Error) do
       run_generator ["tcp_debugger", "--non-interactive", "--summary=Only this one"], debug: true
     end
@@ -83,11 +83,25 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     refute_match(/--summary/, error.message)
   end
 
+  test "GEN-037 the help says NAME is underscored" do
+    assert_includes Thecore::Generators::AtomGenerator.desc,
+      "NAME is underscored, as Rails does: my-atom becomes vendor/submodules/my_atom and the gem my_atom."
+  end
+
+  test "GEN-038 without a TTY it is non-interactive: the five fields come only from the options" do
+    error = Thecore::Generators::TtyDetection.stub(:real_tty?, false) do
+      assert_raises(Thor::Error) { run_generator ["tcp_debugger", "--summary=Only this one"], debug: true }
+    end
+
+    assert_equal "Missing required flags for --non-interactive: --description, --author, --email, --url", error.message
+    assert_equal [], Dir.children(File.join(destination_root, "vendor", "submodules"))
+  end
+
   LINE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3".freeze
 
   # ADR 0012: with no --with the ATOM depends on Rails alone, is on the ATOM CI line from its first
   # commit, and its own suite passes the way the line's test job runs it.
-  test "with no --with, generates a minimal ATOM on the ATOM CI line whose suite passes" do
+  test "GEN-041, GEN-042, GEN-043, GEN-044, GEN-045, GEN-046, GEN-047, GEN-049, GEN-051, GEN-052 with no --with, generates a minimal ATOM on the ATOM CI line whose suite passes" do
     output = run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS
 
     atom = "vendor/submodules/tcp_debugger"
@@ -186,7 +200,8 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_no_file "#{atom}/bin/rubocop"
     assert_file "#{atom}/.gitignore" do |content|
       entries = content.lines.map(&:strip)
-      ["Gemfile.lock", ".rubocop-https*", "/.atom-ci/", "Gemfile.atom-ci*", "/coverage/"].each do |entry|
+      ["Gemfile.lock", ".rubocop-https*", "/.atom-ci/", "Gemfile.atom-ci*", "/coverage/", "/.env*",
+       "/test/dummy/config/*.key"].each do |entry|
         assert_includes entries, entry
       end
     end
@@ -246,7 +261,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
 
   # ADR 0012: a --with dependency is declared at `~> X.Y` of the version the host resolves, and the
   # Dummy app gets the host pieces Devise and CanCanCan expect. A private --gem-host publishes there.
-  test "--with=thecore_backend_commons depends on the host's resolved version and its suite passes" do
+  test "GEN-039, GEN-041, GEN-045, GEN-046 --with=thecore_backend_commons depends on the host's resolved version and its suite passes" do
     # The fixture host lockfile, not this suite's own: the Dummy app declares only this gem, so its
     # bundle resolves no Thecore ATOM (thecore ADR 0012/0014). 3.16.0 is published on RubyGems, so
     # the generated ATOM's own `bundle install` resolves it for real.
@@ -304,7 +319,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_generated_atom_passes_line_test(atom)
   end
 
-  test "--with rejects a name the host's bundle doesn't resolve, before creating anything" do
+  test "GEN-039 --with rejects a name the host's bundle doesn't resolve, before creating anything" do
     write_host_lockfile!
 
     error = assert_raises(Thor::Error) do
@@ -315,7 +330,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_no_directory "vendor/submodules/tcp_debugger"
   end
 
-  test "--with needs the host's Gemfile.lock to know the resolved versions" do
+  test "GEN-039 --with needs the host's Gemfile.lock to know the resolved versions" do
     error = assert_raises(Thor::Error) do
       run_generator ["tcp_debugger", "--with=thecore_backend_commons"] + NON_INTERACTIVE_ARGS, debug: true
     end
@@ -324,11 +339,11 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
   end
 
   # ADR 0012: the API/Admin opt-out and its hard-coded versions gave way to --with.
-  test "--skip-api-admin-deps is gone" do
+  test "GEN-039 --skip-api-admin-deps is gone" do
     refute_includes Thecore::Generators::AtomGenerator.class_options.keys, :skip_api_admin_deps
   end
 
-  test "interactively asks which Thecore ATOMs it depends on, until the host resolves every name" do
+  test "GEN-038 interactively asks which Thecore ATOMs it depends on, until the host resolves every name" do
     write_host_lockfile!
     generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
     questions = []
@@ -348,7 +363,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_equal({ "thecore_backend_commons" => "~> 3.16" }, chosen)
   end
 
-  test "interactively, --with answers the question without a prompt" do
+  test "GEN-038 interactively, --with answers the question without a prompt" do
     write_host_lockfile!
     generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], { with: "thecore_backend_commons" },
       destination_root: destination_root)
@@ -360,7 +375,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_equal({ "thecore_backend_commons" => "~> 3.16" }, chosen)
   end
 
-  test "interactively, an empty answer means no Thecore dependency" do
+  test "GEN-038 interactively, an empty answer means no Thecore dependency" do
     generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
 
     chosen = Thecore::Generators::TtyDetection.stub(:real_tty?, true) do
@@ -370,7 +385,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_equal({}, chosen)
   end
 
-  test "without rubocop in the host's bundle, says to autocorrect the ATOM before the first push" do
+  test "GEN-049 without rubocop in the host's bundle, says to autocorrect the ATOM before the first push" do
     generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
 
     out = capture(:stdout) { Gem.stub(:loaded_specs, {}) { generator.autocorrect_lint } }
@@ -378,7 +393,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_match(%r{run `rubocop -A` in vendor/submodules/tcp_debugger before the first push}, out)
   end
 
-  test "--gem-host accepts only a host name, not a path" do
+  test "GEN-036 --gem-host accepts only a host name, not a path" do
     error = assert_raises(Thor::Error) do
       run_generator ["tcp_debugger", "--gem-host=gems.example.com/private"] + NON_INTERACTIVE_ARGS, debug: true
     end
@@ -386,7 +401,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_no_directory "vendor/submodules/tcp_debugger"
   end
 
-  test "does not duplicate an existing host Gemfile entry for the same gem name" do
+  test "GEN-052 does not duplicate an existing host Gemfile entry for the same gem name" do
     File.write(File.join(destination_root, "Gemfile"),
       "source \"https://rubygems.org\"\n\ngem 'tcp_debugger', '~> 1.0'\n")
 
@@ -403,7 +418,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
   # defined only when it is set, so the default suite has no skips): the ATOM's CLAUDE.md
   # describes the ATOM test standard the generated files follow.
   if ENV["THECORE_REAL_SAMPLES_DIR"].to_s.strip != ""
-    test "an ATOM generated from the real thecore samples documents the ATOM test standard it follows" do
+    test "GEN-050 an ATOM generated from the real thecore samples documents the ATOM test standard it follows" do
       samples_dir = ENV["THECORE_REAL_SAMPLES_DIR"].to_s.strip
       ENV["THECORE_SAMPLES_SOURCE"] = samples_dir
 
@@ -427,20 +442,67 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     end
   end
 
-  # Exercises just #fetch_claude_md directly, the same "build the generator
-  # instance, call the one method under test" pattern
-  # association_wiring_test.rb already established - the happy-path CLAUDE.md
-  # fetch itself is covered as part of the full end-to-end test above (it needs
-  # a real `vendor/submodules/tcp_debugger` on disk anyway, already paid for by
-  # that test's own `rails plugin new` run), so this only needs to prove the
-  # *failure* path, which doesn't need the engine scaffolded at all - skipping
-  # the expensive subprocess spawn entirely.
-  test "a CLAUDE.md fetch failure aborts with a clear message naming the file/source/error" do
+  # GEN-050/GEN-053: CLAUDE.md is fetched before `rails plugin new`, so a failure creates nothing.
+  test "GEN-050, GEN-053 a CLAUDE.md fetch failure aborts before anything is written" do
     ENV["THECORE_SAMPLES_SOURCE"] = File.join(Dir.tmpdir, "thecore_generators_atom_test_missing_samples")
-    generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
+    before = File.read(File.join(destination_root, "Gemfile"))
 
-    error = assert_raises(SystemExit) { generator.send(:fetch_claude_md) }
-    assert_match(/Failed to fetch ATOM_CLAUDE\.md/, error.message)
+    error = assert_raises(SystemExit) { capture(:stderr) { run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS } }
+
+    assert_equal 1, error.status
+    assert_match(/\AFailed to fetch ATOM_CLAUDE\.md from #{Regexp.escape(ENV["THECORE_SAMPLES_SOURCE"])} \(Errno::ENOENT: .*\) -- aborting the thecore:atom generator before it wrote anything\. Set THECORE_SAMPLES_SOURCE to override the source\.\z/,
+      error.message)
+    assert_equal [], Dir.children(File.join(destination_root, "vendor", "submodules"))
+    assert_equal before, File.read(File.join(destination_root, "Gemfile"))
+  end
+
+  # GEN-040: from a host app with a standard bin/rails (as the VS Code extension's Create ATOM runs
+  # it), `rails plugin new` is delegated to the host's bin/rails from the host root; the absolute
+  # path still puts the engine under vendor/submodules. Also the underscored name (GEN-037), free
+  # text written as given (GEN-048, GEN-051) and the ignore list (GEN-047), without the line's suite.
+  test "GEN-040, GEN-037, GEN-045, GEN-047, GEN-048, GEN-051 from a host with bin/rails the ATOM lands in vendor/submodules" do
+    host = File.join(Dir.tmpdir, "thecore_generators_atom_host")
+    FileUtils.rm_rf(host)
+    FileUtils.mkdir_p(File.join(host, "vendor", "submodules"))
+    FileUtils.mkdir_p(File.join(host, "bin"))
+    FileUtils.mkdir_p(File.join(host, "config"))
+    File.write(File.join(host, "bin", "rails"), <<~RUBY)
+      #!/usr/bin/env ruby
+      APP_PATH = File.expand_path("../config/application", __dir__)
+      require_relative "../config/boot"
+      require "rails/commands"
+    RUBY
+    FileUtils.chmod(0o755, File.join(host, "bin", "rails"))
+    File.write(File.join(host, "config", "boot.rb"), %(require "bundler/setup"\n))
+    File.write(File.join(host, "Gemfile"), %(source "https://rubygems.org"\n))
+
+    output = Dir.chdir(host) do
+      capture(:stdout) do
+        Thecore::Generators::AtomGenerator.start(["my-atom", "--non-interactive", %(--summary=Sum \\0 with "q" \#{x}),
+          "--description=Probe", %(--author=A \\1 "B"), "--email=a@b", "--url=https://example.com/my_atom"],
+          destination_root: host)
+      end
+    end
+
+    atom = File.join(host, "vendor", "submodules", "my_atom")
+    refute File.exist?(File.join(host, "my_atom")), "the engine landed in the host root:\n#{output}"
+    refute File.exist?(File.join(host, "vendor", "submodules", "my-atom"))
+    assert File.exist?(File.join(atom, "my_atom.gemspec")), output
+    assert File.exist?(File.join(atom, "test", "dummy", "config", "boot.rb"))
+    assert_includes File.read(File.join(atom, "lib", "my_atom.rb")), %(# Sum \\0 with "q" \#{x}\nmodule MyAtom)
+    assert_match(/^Copyright \d{4} A \\1 "B"$/, File.read(File.join(atom, "MIT-LICENSE")))
+    spec = Gem::Specification.load(File.join(atom, "my_atom.gemspec"))
+    assert_equal [%(A \\1 "B")], spec.authors
+    assert_equal %(Sum \\0 with "q" \#{x}), spec.summary
+    assert_equal ["MIT"], spec.licenses
+    assert_equal Gem::Requirement.new(">= 3.3"), spec.required_ruby_version
+    assert_equal %(A \\1 "B <a@b>), Dir.chdir(atom) { `git log -1 --format='%an <%ae>'`.strip }
+    entries = File.read(File.join(atom, ".gitignore")).lines.map(&:strip)
+    assert_includes entries, "/.env*"
+    assert_includes entries, "/test/dummy/config/*.key"
+    assert_includes File.read(File.join(host, "Gemfile")), %(gem "my_atom", path: "vendor/submodules/my_atom")
+  ensure
+    FileUtils.rm_rf(host) if host
   end
 
   private
