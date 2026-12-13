@@ -108,9 +108,8 @@ module Thecore
       # under vendor/submodules/ (deterministically, alphabetically).
       # Returns the absolute app/ATOM root the model was found under, or nil
       # when it isn't found anywhere (e.g. the target model doesn't exist
-      # yet) — callers should treat "not found" as "assume same app/ATOM"
-      # rather than erroring, since this is a best-effort lookup, not a
-      # requirement.
+      # yet): AssociationWiring then wires nothing, since registering a
+      # missing constant breaks the next boot (thecore_generators#35).
       def model_root_for(class_name:, app_root:)
         file_name = "#{class_name.to_s.underscore}.rb"
         app_root = app_root.to_s

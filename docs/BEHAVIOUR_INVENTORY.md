@@ -197,32 +197,35 @@ created without any warning, exit 0. The three action generators declare `--non-
 included by both the model and the migration generator and called after `create_migration_file`:
 for each `references`/`belongs_to` attribute it writes the inverse association into
 `config/initializers/concern_<target>.rb` (module `Concern<Target>`) of the invoking app or ATOM and
-registers `<Target>.send(:include, Concern<Target>)` in `config/initializers/after_initialize.rb`.
+registers `<Target>.send(:include, Concern<Target>)` in the `config.to_prepare` block of
+`config/initializers/after_initialize.rb` (since 3.21.0, #36; ADR 0003 as amended). Polymorphic
+references and targets found nowhere are not wired (#35).
 Its `--non-interactive` option and the TTY check decide whether it asks the cardinality. Callers:
 the extension's `addModel.js`/`addMigration.js` (always `--non-interactive`); no host or ATOM
 calls the module directly. Probed by `bin/rails g` in a scratch host (non-interactive, stdin
-`/dev/null`); the interactive prompt is read only (covered by `association_wiring_test.rb`).
+`/dev/null`); the interactive prompt is tested with a stubbed TTY.
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-015 | host contract | disputed: [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36) | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-016 | data integrity | confirmed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-017 | other | confirmed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-018 | host contract | confirmed | |
-| GEN-019 | host contract | disputed: [#35](https://github.com/gabrieletassoni/thecore_generators/issues/35) | |
-| GEN-020 | host contract | disputed: [#35](https://github.com/gabrieletassoni/thecore_generators/issues/35) | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
+| GEN-015 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-016 | data integrity | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-017 | other | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-018 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-019 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-020 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 | GEN-021 | host contract | confirmed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
-| GEN-022 | other | disputed: [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36) | |
-| GEN-023 | other | disputed: [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36) | |
+| GEN-022 | other | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-023 | other | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 
-**GEN-015 The inverse side is written into a generator-owned concern.** *Today*: Given an app with
+**GEN-015 The inverse side is written into a generator-owned concern.** Given an app with
 `app/models/foo.rb`, when `bin/rails g model Bar foo:references` (non-interactive), then it creates
 `config/initializers/concern_foo.rb`: the seven-line `HEADER_COMMENT` ("This file is maintained by
 thecore_generators … Do not hand-edit the generated section …"), then `module ConcernFoo` /
 `extend ActiveSupport::Concern` / `included do` / `has_many :bars` / `end`; it creates
 `config/initializers/after_initialize.rb` as `Rails.application.configure do` /
-`    config.after_initialize do` / `    end` / `end` and inserts
-`        Foo.send(:include, ConcernFoo)` after `config.after_initialize do`. *Intended* (maintainer, 2026-12-13, [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36)): the registration goes into a `config.to_prepare do` block of `after_initialize.rb` (created with both blocks).
+`    config.after_initialize do` / `    end` / `    config.to_prepare do` /
+`        Foo.send(:include, ConcernFoo)` / `    end` / `end`. Fixed in 3.21.0 (#36): before it, the
+registration went into `config.after_initialize`.
 
 **GEN-016 Later references add lines, never duplicates.** Given that concern, when
 `bin/rails g model Baz foo:references`, then `    has_many :bazs` is inserted right after
@@ -233,46 +236,57 @@ thecore_generators … Do not hand-edit the generated section …"), then `modul
 **GEN-017 The owning name comes from the table.** Given the same app, when
 `bin/rails g migration AddFooToQux foo:references`, then `    has_many :quxes` is added to
 `ConcernFoo` (table name from the migration name); `owner:belongs_to` is wired like `references`
-(`ConcernOwner`). With `--no-migration` (`bin/rails g model Rec2 foo:references --no-migration`)
-nothing is wired.
+(`ConcernOwner`, when `Owner` exists); `bin/rails g model Comment foo:references` wires it through the
+model generator's own migration. With `--no-migration` (`bin/rails g model Rec2 foo:references
+--no-migration`) nothing is wired.
 
 **GEN-018 Cardinality defaults to has_many without a TTY.** Given `--non-interactive`, or stdin or
 stdout not a TTY, when a reference is generated, then no question is asked and the line is
 `has_many :<owning table>`. With both a TTY and no flag it asks
 `Inverse association on Foo for this reference (has_many/has_one/skip)?` (default `has_many`,
 limited to the three answers): `has_one` writes `has_one :<owning table singular>`, `skip` writes no
-concern and no registration (read only; prompt covered by `association_wiring_test.rb`).
+concern and no registration.
 
-**GEN-019 A reference to no model breaks the next boot.** *Today*: Given the same app, when
-`bin/rails g model Comment commentable:references{polymorphic}`, then
-`config/initializers/concern_commentable.rb` and `Commentable.send(:include, ConcernCommentable)`
-are written, exit 0, and the next `bin/rails` command aborts with
-`after_initialize.rb:3:in 'block (2 levels) in <top (required)>': uninitialized constant Commentable (NameError)`.
-`bin/rails g migration AddOwnerToQux owner:belongs_to` with no `Owner` model does the same
-(`uninitialized constant Owner`). *Intended* (maintainer, 2026-12-13, [#35](https://github.com/gabrieletassoni/thecore_generators/issues/35)): a polymorphic reference is skipped with a status line (inverse written by hand on each owner); a reference whose target model is found nowhere writes nothing and prints a yellow status naming the association to add later.
+**GEN-019 A reference never breaks the next boot.** Given the same app, when
+`bin/rails g model Comment commentable:references{polymorphic}`, then no concern and no registration
+are written and it prints `skip  commentable is polymorphic: write the inverse association by hand on each owner model, e.g. \`has_many :comments, as: :commentable\``;
+when `bin/rails g migration AddOwnerToQux owner:belongs_to` and no `app/models/owner.rb` exists in the
+app or any ATOM, then nothing is written and it prints
+`skip  Owner is not in app/models of this app or of any ATOM: nothing written. Once it exists, add \`has_many :quxes\` to it (or run this generator again)`
+(yellow), without asking the cardinality. Fixed in 3.21.0 (#35): before it, both wrote
+`<Target>.send(:include, Concern<Target>)` and the next `bin/rails` command aborted with
+`uninitialized constant <Target> (NameError)`.
 
-**GEN-020 The concern lives where the generator ran.** *Today*: Given a reference whose target model lives
+**GEN-020 The concern lives where the generator ran.** Given a reference whose target model lives
 in another ATOM or the host app, then the concern and registration are still written in the
 invoking app or ATOM, no gemspec or Gemfile is edited, and a yellow `dependency` status says
 `Cross-boundary reference: <Target> lives in <target>, but the generated concern was written into <own> …`
 followed by one hint: `Add a gem dependency in this ATOM's gemspec, e.g.: spec.add_dependency "<atom>"`
 (ATOM to ATOM), `Add a Gemfile dependency in the host app, e.g.: gem "<atom>", path: "vendor/submodules/<atom>"`
 (host to ATOM) or `The target model lives in the host app; confirm this ATOM is meant to reference host-app code directly …`
-(ATOM to host). A target found nowhere logs nothing. *Intended* (maintainer, 2026-12-13, [#35](https://github.com/gabrieletassoni/thecore_generators/issues/35)): a target found nowhere writes nothing (GEN-019) and its status names the association to add later.
+(ATOM to host). A target in the same app or ATOM logs nothing; a target found nowhere is GEN-019.
+Fixed in 3.21.0 (#35): before it, a target found nowhere was wired with no status line.
 
 **GEN-021 Where the target is looked up.** Given `model_root_for(class_name: "Foo", app_root:)`,
 then it returns the app root when `app/models/foo.rb` exists there, else the first valid ATOM
 (alphabetically) whose `app/models/foo.rb` exists, else `nil`.
 
-**GEN-022 Registration only at boot.** *Today*: Given `after_initialize.rb` with
-`Foo.send(:include, ConcernFoo)`, then the module is included once, at boot; a development code
-reload gives a fresh `Foo` without it (read only). *Intended* (maintainer, 2026-12-13, [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36)): new registrations run in `config.to_prepare` (boot and every reload); existing `after_initialize` lines keep working; ADR 0003 amended.
+**GEN-022 Registration at boot and after every reload.** Given a wired reference, then
+`Foo.send(:include, ConcernFoo)` sits in the `config.to_prepare do` block of `after_initialize.rb`
+(the `config.after_initialize` block stays empty), so the concern is included at boot and again
+into the fresh `Foo` of every development code reload; a registration already anywhere in the file
+(an `after_initialize` line written before 3.21.0) is left as it is and not repeated. Fixed in
+3.21.0 (#36): before it, the registration ran once in `config.after_initialize`, and `has_many :bars`
+disappeared after a code reload until the server restarted.
 
-**GEN-023 The two after_initialize writers compose.** *Today*: Given `after_initialize.rb` created by an
-action generator (or the ATOM generator, two-space indentation, a comment inside the block), when a
-reference is wired, then the registration is inserted after the first `config.after_initialize do`
-line with eight spaces of indentation, whatever created the file (read only for the ATOM generator's
-indentation). *Intended* (maintainer, 2026-12-13, [#36](https://github.com/gabrieletassoni/thecore_generators/issues/36)): the registration is inserted after the first `config.to_prepare do` line, added inside `Rails.application.configure do` when missing.
+**GEN-023 The two after_initialize writers compose.** Given `after_initialize.rb` created by an
+action generator (four-space skeleton) or the ATOM generator (two-space indentation, a comment
+inside the block), when a reference is wired, then a `config.to_prepare do` / `end` block is added
+before the file's last `end`, at the indentation of the file's `config.` lines, and the registration
+is inserted at the top of it, indented twice that (`  config.to_prepare do` /
+`    Post.send(:include, ConcernPost)` in the ATOM's file); a second target reuses the block.
+Fixed in 3.21.0 (#36): before it, the registration was inserted after `config.after_initialize do`
+with eight spaces whatever the file's indentation.
 
 ## Action generators
 
