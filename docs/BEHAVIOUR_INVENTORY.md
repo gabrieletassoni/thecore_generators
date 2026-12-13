@@ -313,8 +313,8 @@ scratch app, and on a minimal generated ATOM.
 | GEN-031 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
 | GEN-032 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
 | GEN-033 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
-| GEN-034 | security | disputed: [#39](https://github.com/gabrieletassoni/thecore_generators/issues/39) | |
-| GEN-035 | host contract | disputed: [#40](https://github.com/gabrieletassoni/thecore_generators/issues/40) | |
+| GEN-034 | security | confirmed | `test/generators/thecore/action_targets_test.rb` |
+| GEN-035 | host contract | confirmed | `test/generators/thecore/action_targets_test.rb` |
 
 **GEN-024 Root action in the host app.** Given a host app with no `after_initialize.rb`,
 `assets.rb` or locale file other than `multi.yml`/`empty.yml`, when
@@ -401,19 +401,21 @@ files get the entry, and the two files stay untouched with
 (`Psych::DisallowedClass` for the date), exit 0. Fixed in 3.21.0 (#38): before it, the run stopped
 with `Psych::AliasesNotEnabled` / `Psych::DisallowedClass` (exit 1) half-way.
 
-**GEN-034 Starter JS renders server text as HTML.** *Today*: Given the generated JS, then the response
+**GEN-034 Starter JS renders server text as text.** Given the generated JS, then the response
 `message` (and the Action Cable `data["message"]` for topic `<name>`) is assigned to
-`document.getElementById('<name>-response').innerHTML`; the handler is attached on `turbo:load`,
+`document.getElementById('<name>-response').textContent`; the handler is attached on `turbo:load`,
 subscribes once to `ActivityLogChannel` through `App.cable`, and reads the URL from the button's
-`data-url`. *Intended* (maintainer, 2026-12-13, [#39](https://github.com/gabrieletassoni/thecore_generators/issues/39)): `textContent` in the three templates.
+`data-url`. Fixed in 3.21.0 (#39): before it, the three templates assigned it to `innerHTML`
+(existing generated files are not touched).
 
-**GEN-035 Generated actions need RailsAdmin and an asset pipeline.** *Today*: Given a target whose boot has
-no `config.assets` (a Dummy app without asset gem and without the ATOM generator's stub) or no
-RailsAdmin, when an action is generated there, then its next boot fails with
-`undefined method 'assets' for an instance of Rails::Application::Configuration (NoMethodError)`
-from `config/initializers/assets.rb`, and with `uninitialized constant RailsAdmin::Config` from the
-required action file once assets are stubbed. In a Thecore host app (Sprockets + RailsAdmin) both
-load. *Intended* (maintainer, 2026-12-13, [#40](https://github.com/gabrieletassoni/thecore_generators/issues/40)): in ATOM context the action generators stop with a clear error (exit 1) when the gemspec doesn't depend on `thecore_ui_rails_admin` (directly or through the host lockfile).
+**GEN-035 Actions only in ATOMs that bring RailsAdmin.** Given an ATOM whose gemspec depends neither
+on `thecore_ui_rails_admin` nor on a gem the host's `Gemfile.lock` resolves to it, when
+`thecore:root_action ping --atom=plain_atom` (or member/collection), then it prints
+`plain_atom doesn't depend on thecore_ui_rails_admin, which a RailsAdmin action needs at boot (RailsAdmin and the asset pipeline): add \`spec.add_dependency "thecore_ui_rails_admin"\` to <atom>/plain_atom.gemspec (or create the ATOM with --with=thecore_ui_rails_admin) first.`,
+writes nothing and exits 1. A direct dependency, or one through another gem in the host lockfile
+(`thecore_spot_overrides` → `thecore_ui_rails_admin`), is accepted; the host app is not checked.
+Fixed in 3.21.0 (#40): before it, the action was written and the ATOM's next boot failed with
+`undefined method 'assets' …` (then `uninitialized constant RailsAdmin::Config`).
 
 ## ATOM generator
 

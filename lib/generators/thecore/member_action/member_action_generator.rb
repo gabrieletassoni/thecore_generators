@@ -43,6 +43,7 @@ module Thecore
       # private logic there.
       def validate_action_name!
         validate_action_name_for_kind!
+        ensure_atom_depends_on_rails_admin!
       end
 
       def create_action_file

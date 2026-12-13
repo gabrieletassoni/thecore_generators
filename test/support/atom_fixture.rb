@@ -13,10 +13,11 @@ module AtomFixture
     File.join(destination_root, "vendor", "submodules", ATOM_NAME)
   end
 
-  # A gemspec's mere presence is what thecore_code_extension's hasGemspec
-  # (and our Ruby port of it) checks for — content is irrelevant.
+  # A gemspec's presence makes the ATOM (hasGemspec in thecore_code_extension, and our Ruby port of
+  # it); its thecore_ui_rails_admin dependency lets the action generators target it (GEN-035).
   def build_atom_fixture!
     FileUtils.mkdir_p(atom_dir)
-    FileUtils.touch(File.join(atom_dir, "#{ATOM_NAME}.gemspec"))
+    File.write(File.join(atom_dir, "#{ATOM_NAME}.gemspec"),
+      %(Gem::Specification.new do |spec|\n  spec.add_dependency "thecore_ui_rails_admin", "~> 3.0"\nend\n))
   end
 end

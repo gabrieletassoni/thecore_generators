@@ -188,7 +188,9 @@ This creates:
   quoting, and the output says so.
 
 `NAME` must be snake_case (lowercase letters, digits, underscores). `--atom=NAME` overrides
-placement the same way it does for `rails generate model`/`migration`. Re-running the
+placement the same way it does for `rails generate model`/`migration`. In an ATOM, its gemspec must
+depend on `thecore_ui_rails_admin` (directly or through another ATOM): otherwise the generator
+stops before writing anything. Re-running the
 generator against the same action name never duplicates the require line, the precompile
 line, or a locale entry.
 

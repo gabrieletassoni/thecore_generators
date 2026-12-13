@@ -16,7 +16,7 @@ if (typeof <%= action_name_camel_case %>Function !== 'function') {
                received(data) {
                    if(data["topic"] == "<%= file_name %>") {
                        console.log("<%= file_name %>", data);
-                       document.getElementById('<%= file_name %>-response').innerHTML = data["message"];
+                       document.getElementById('<%= file_name %>-response').textContent = data["message"];
                    }
                }
            });
@@ -32,7 +32,7 @@ if (typeof <%= action_name_camel_case %>Function !== 'function') {
             .then(response => response.json())
             .then(data => {
                 console.log(data);
-                document.getElementById('<%= file_name %>-response').innerHTML = data.message;
+                document.getElementById('<%= file_name %>-response').textContent = data.message;
                 document.getElementById('<%= file_name %>-loader').classList.add('d-none');
            });
        });
