@@ -1,5 +1,7 @@
-require "stringio"
-require "active_support/testing/stream"
+# frozen_string_literal: true
+
+require 'stringio'
+require 'active_support/testing/stream'
 
 # Runs a generator the way `bin/rails generate` does (`Klass.start`, no `debug:`), so a guard's
 # Thor::Error goes through Thor's own handling: printed on stderr, then `exit(false)` when the

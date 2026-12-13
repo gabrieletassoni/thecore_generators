@@ -12,13 +12,13 @@ class Thecore::Generators::MigrationGeneratorTest < Rails::Generators::TestCase
 
   setup :prepare_destination
 
-  test "rails generate migration standalone, from a host-app destination_root, places the migration in the app" do
+  test "GEN-013 rails generate migration standalone, from the host app root, places the migration in the app" do
     run_generator ["AddBarToFoo", "bar:string"]
 
     assert_migration "db/migrate/add_bar_to_foo.rb", /add_column :foos, :bar, :string/
   end
 
-  test "cwd inside an ATOM directory places the standalone migration inside that ATOM" do
+  test "GEN-006 cwd inside an ATOM directory places the standalone migration inside that ATOM" do
     build_atom_fixture!
 
     Dir.chdir(atom_dir) { run_generator ["AddBarToFoo", "bar:string"] }
@@ -27,7 +27,7 @@ class Thecore::Generators::MigrationGeneratorTest < Rails::Generators::TestCase
     assert_no_migration "db/migrate/add_bar_to_foo.rb"
   end
 
-  test "--atom=NAME overrides standalone migration placement independent of cwd" do
+  test "GEN-007, GEN-013 --atom=NAME overrides standalone migration placement independent of cwd" do
     build_atom_fixture!
 
     run_generator ["AddBarToFoo", "bar:string", "--atom=#{AtomFixture::ATOM_NAME}"]
@@ -36,7 +36,7 @@ class Thecore::Generators::MigrationGeneratorTest < Rails::Generators::TestCase
     assert_no_migration "db/migrate/add_bar_to_foo.rb"
   end
 
-  test "rails generate active_record:migration still works directly and is unaffected by the thecore hook" do
+  test "GEN-002 rails generate active_record:migration still works directly and is unaffected by the thecore hook" do
     require "rails/generators/active_record/migration/migration_generator"
 
     capture(:stdout) do

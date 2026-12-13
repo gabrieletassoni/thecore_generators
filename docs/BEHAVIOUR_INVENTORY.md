@@ -89,19 +89,19 @@ IMAS and mytask-default.
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-001 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
-| GEN-002 | other | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
-| GEN-003 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
-| GEN-004 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb` |
+| GEN-001 | host contract | confirmed | `test/generators/thecore/generator_hook_test.rb` |
+| GEN-002 | other | confirmed | `test/generators/thecore/generator_hook_test.rb`, `migration_generator_test.rb` |
+| GEN-003 | host contract | confirmed | `test/generators/thecore/model_generator_test.rb` |
+| GEN-004 | host contract | confirmed | `test/generators/thecore/model_generator_test.rb` |
 | GEN-005 | other | confirmed | `test/generators/thecore/model_generator_test.rb` |
-| GEN-006 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
-| GEN-007 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
-| GEN-008 | host contract | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
+| GEN-006 | host contract | confirmed | `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb`, `workspace_context_test.rb` |
+| GEN-007 | host contract | confirmed | `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb`, `workspace_context_test.rb` |
+| GEN-008 | host contract | confirmed | `test/generators/thecore/workspace_context_test.rb` |
 | GEN-009 | host contract | confirmed | `test/generators/thecore/exit_status_test.rb` |
 | GEN-010 | security | confirmed | `test/generators/thecore/cli_options_test.rb` |
-| GEN-011 | data integrity | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
-| GEN-012 | other | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
-| GEN-013 | other | confirmed | |
+| GEN-011 | data integrity | confirmed | `test/generators/thecore/workspace_context_test.rb` |
+| GEN-012 | other | confirmed | `test/generators/thecore/generator_hook_test.rb` |
+| GEN-013 | other | confirmed | `test/generators/thecore/migration_generator_test.rb` |
 | GEN-014 | host contract | confirmed | `test/generators/thecore/cli_options_test.rb` |
 
 **GEN-001 Plain rails generate model is Thecore's.** Given a host app that bundles
@@ -181,8 +181,7 @@ calls `super`); `rails g model Rec note:string --no-migration` writes no migrati
 
 **GEN-013 Migration placement.** Given the ATOM `acme`, when `rails g migration AddBarToFoo
 bar:string --atom=acme`, then the migration lands in `vendor/submodules/acme/db/migrate/`
-(`db_migrate_path` override), otherwise in the app's `db/migrate` (read only for the standalone
-attribute case; placement covered by `migration_generator_test.rb`).
+(`db_migrate_path` override), otherwise in the app's `db/migrate`.
 
 **GEN-014 Unknown options are ignored.** Given the same app, when `bin/rails g model Foo2
 name:string --bogus-flag --non-interactive`, then `app/models/foo2.rb` and its migration are
@@ -213,7 +212,7 @@ calls the module directly. Probed by `bin/rails g` in a scratch host (non-intera
 | GEN-018 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 | GEN-019 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 | GEN-020 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
-| GEN-021 | host contract | confirmed | existing, not id-named: `test/generators/thecore/association_wiring_test.rb` |
+| GEN-021 | host contract | confirmed | `test/generators/thecore/workspace_context_test.rb` |
 | GEN-022 | other | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 | GEN-023 | other | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 
@@ -303,13 +302,13 @@ scratch app, and on a minimal generated ATOM.
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
-| GEN-024 | host contract | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb` |
-| GEN-025 | host contract | confirmed | existing, not id-named: `test/generators/thecore/member_action_generator_test.rb` |
-| GEN-026 | host contract | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-024 | host contract | confirmed | `test/generators/thecore/root_action_generator_test.rb` |
+| GEN-025 | host contract | confirmed | `test/generators/thecore/member_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-026 | host contract | confirmed | `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
 | GEN-027 | host contract | confirmed | `test/generators/thecore/exit_status_test.rb` |
 | GEN-028 | other | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
 | GEN-029 | other | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
-| GEN-030 | other | confirmed | existing, not id-named: `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
+| GEN-030 | other | confirmed | `test/generators/thecore/root_action_generator_test.rb`, `member_action_generator_test.rb`, `collection_action_generator_test.rb` |
 | GEN-031 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
 | GEN-032 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
 | GEN-033 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
@@ -623,12 +622,12 @@ ten host clones (`Thecore::CheckPractices.run(app_root:)`, no `--fix`).
 | --- | --- | --- | --- |
 | GEN-054 | host contract | confirmed | `test/tasks/check_practices_task_test.rb` |
 | GEN-055 | host contract | confirmed | `test/tasks/check_practices_task_test.rb` |
-| GEN-056 | other | confirmed | `test/tasks/check_practices_task_test.rb` |
-| GEN-057 | other | confirmed | `test/tasks/check_practices_task_test.rb` |
+| GEN-056 | other | confirmed | `test/tasks/check_practices_checks_test.rb` |
+| GEN-057 | other | confirmed | `test/tasks/check_practices_checks_test.rb` |
 | GEN-058 | other | confirmed | `test/tasks/check_practices_actions_test.rb` |
 | GEN-059 | data integrity | confirmed | `test/tasks/check_practices_actions_test.rb` |
-| GEN-060 | other | confirmed | `test/tasks/check_practices_task_test.rb` |
-| GEN-061 | host contract | confirmed | `test/tasks/check_practices_task_test.rb` |
+| GEN-060 | other | confirmed | `test/tasks/check_practices_checks_test.rb` |
+| GEN-061 | host contract | confirmed | `test/tasks/check_practices_checks_test.rb` |
 
 **GEN-054 Task contract.** Given violations, when `rails thecore:check_practices`, then it prints
 them grouped by file (`<file>:` then `  [ERROR] <message>` / `  [WARNING] <message>`, files sorted)

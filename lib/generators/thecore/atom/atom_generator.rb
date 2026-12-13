@@ -602,8 +602,8 @@ module Thecore
           "email" => "  spec.email       = [#{@email.to_s.inspect}]",
           "homepage" => "  spec.homepage    = #{@url.to_s.inspect}",
           "summary" => "  spec.summary     = #{@summary.to_s.inspect}",
-          "description" => "  spec.description = #{@description.to_s.inspect}\n  spec.license     = #{licence.inspect}\n" \
-                           "  # The Ruby of the ATOM CI line (ci/versions.yml).\n  spec.required_ruby_version = \">= 3.3\"",
+          "description" => "  spec.description = #{@description.to_s.inspect}\n  spec.license     = #{licence.inspect}\n  " \
+                           "# The Ruby of the ATOM CI line (ci/versions.yml).\n  spec.required_ruby_version = \">= 3.3\"",
         }.each { |field, line| content = content.sub(/^\s*spec\.#{field}\s*=.*$/) { line } }
         content = content.sub(/^\s*spec\.metadata\["allowed_push_host"\]\s*=.*$/) do
           "  spec.metadata[\"allowed_push_host\"] = \"https://#{gem_host}\""

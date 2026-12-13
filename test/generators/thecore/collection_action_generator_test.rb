@@ -10,7 +10,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
 
   setup :prepare_destination
 
-  test "rails generate thecore:collection_action from a host-app destination_root places the action under config/collection_actions with a full-path require" do
+  test "GEN-025, GEN-030 rails generate thecore:collection_action from a host-app destination_root places the action under config/collection_actions with a full-path require" do
     run_generator ["my_action"]
 
     assert_file "config/collection_actions/my_action.rb" do |content|
@@ -49,7 +49,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
     end
   end
 
-  test "cwd inside an ATOM directory places the action under lib/collection_actions with a require by relative path" do
+  test "GEN-026 cwd inside an ATOM directory places the action under lib/collection_actions with a require by relative path" do
     build_atom_fixture!
 
     Dir.chdir(atom_dir) { run_generator ["bar_action"] }
@@ -65,7 +65,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
     assert_no_file "config/collection_actions/bar_action.rb"
   end
 
-  test "--atom=NAME overrides placement into that ATOM independent of cwd" do
+  test "GEN-026 --atom=NAME overrides placement into that ATOM independent of cwd" do
     build_atom_fixture!
 
     run_generator ["baz_action", "--atom=#{AtomFixture::ATOM_NAME}"]
@@ -75,7 +75,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
     assert_no_file "lib/collection_actions/baz_action.rb"
   end
 
-  test "an invalid (non snake_case) action name raises instead of generating anything" do
+  test "GEN-027 an invalid (non snake_case) action name raises instead of generating anything" do
     error = assert_raises(Thor::Error) do
       run_generator ["MyAction"], debug: true
     end
@@ -83,7 +83,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
     assert_no_file "config/collection_actions/my_action.rb"
   end
 
-  test "a leading-digit action name raises instead of generating a file with an invalid Ruby symbol" do
+  test "GEN-027 a leading-digit action name raises instead of generating a file with an invalid Ruby symbol" do
     error = assert_raises(Thor::Error) do
       run_generator ["1action"], debug: true
     end
@@ -91,7 +91,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
     assert_no_file "config/collection_actions/1action.rb"
   end
 
-  test "re-running against the same name does not duplicate the require line, the precompile line, or the locale entry" do
+  test "GEN-028 re-running against the same name does not duplicate the require line, the precompile line, or the locale entry" do
     run_generator ["my_action"]
     run_generator ["my_action"]
 

@@ -1,4 +1,6 @@
-require "yaml"
+# frozen_string_literal: true
+
+require 'yaml'
 
 module Thecore
   module Generators
@@ -30,7 +32,7 @@ module Thecore
         return data.keys.map(&:to_s).select { |key| locale?(key) } if data.is_a?(Hash) && data.any?
         return [] unless data.is_a?(Hash)
 
-        name_locale = File.basename(file_name, ".yml").split(".").last
+        name_locale = File.basename(file_name, '.yml').split('.').last
         locale?(name_locale) ? [name_locale] : []
       end
 
