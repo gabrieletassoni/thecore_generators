@@ -12,6 +12,56 @@
 #
 # (or a local path to this file, e.g. while developing thecore_generators itself)
 
+# --- Where the samples come from (thecore_generators#46) ----------------------
+# The devcontainer files (five of them run on the developer's machine by `initializeCommand`), the
+# CI files and CLAUDE.md come from thecore's samples/ at a tag pinned here, never from its moving
+# `master`: a template release is the review point of what new apps fetch. When samples/ changes,
+# tag thecore (`samples-<date>`) and bump this pin in the same thecore_generators release.
+THECORE_SAMPLES_REF = "samples-2026-12-13"
+THECORE_SAMPLES_DEFAULT_SOURCE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples"
+
+# --- Installer-chain choice, before anything is written (thecore_generators#47) ------------
+# thecore_generators#23: non-interactive mode, triggered ONLY by the explicit env var
+# below -- deliberately NOT auto-detected from tty absence the way `thecore:atom`'s
+# `TtyDetection`-based `effectively_non_interactive?` is (ADR 0006). That precedent
+# works because `AtomGenerator` runs in-process inside its own test, where stubbing
+# `$stdin.tty?`/`$stdout.tty?` (see `association_wiring_test.rb`) is meaningful. This
+# template instead always runs as a genuine separate `rails new` subprocess (its own
+# test seam spawns it via Open3), whose stdin is a pipe -- never a real tty -- even
+# when the test is legitimately simulating interactive use by feeding an answer via
+# `stdin_data`. Auto-triggering on tty absence would misfire on every such simulated-
+# interactive test run; the explicit, deliberate opt-in below avoids that with no loss
+# of real-world safety (an unattended CI run with neither var set still fails loudly
+# below, just one env var short of `thecore:atom`'s own auto-detected equivalent).
+non_interactive = !ENV["THECORE_APP_TEMPLATE_NON_INTERACTIVE"].to_s.strip.empty?
+
+run_setup_now =
+  if non_interactive
+    run_installers_raw = ENV["THECORE_APP_TEMPLATE_RUN_INSTALLERS"]
+    if run_installers_raw.nil? || run_installers_raw.strip.empty?
+      abort(
+        "THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS " \
+        "is not -- set it to \"true\" or \"false\" to say whether the installer chain " \
+        "(devise/rails_admin/active_storage/action_text/action_mailbox/erd/thecore_backend_commons/" \
+        "thecore_background_jobs) should run."
+      )
+    end
+    normalized = run_installers_raw.strip.downcase
+    unless %w[true false].include?(normalized)
+      abort(
+        "THECORE_APP_TEMPLATE_RUN_INSTALLERS must be \"true\" or \"false\", got " \
+        "#{run_installers_raw.inspect}."
+      )
+    end
+    normalized == "true"
+  else
+    yes?(
+      "Run `bundle install` and the standard installer generators (devise, rails_admin, " \
+      "active_storage, action_text, action_mailbox, erd, thecore_backend_commons, thecore_background_jobs) now? (y/n)"
+    )
+  end
+
+
 # --- Core Gemfile stack ------------------------------------------------------
 # Always added, uncommented — every Thecore host app needs these (see thecore's own
 # CLAUDE.md/GUIDE.md, "Standard Gem Stack").
@@ -68,7 +118,7 @@ gem "rails-erd", group: :development
 # see ADR 0002 in the thecore repo) — never a runtime dependency, so it goes in the
 # :development group. A single-line `group:` option is equivalent to (and simpler
 # than) createApp.js's manual `group :development do ... end` block insertion.
-gem "thecore_generators", "~> 3.13", group: :development
+gem "thecore_generators", "~> 3.19", group: :development
 
 # --- Optional ecosystem gems, discoverable but off by default ---------------
 # Same "commented but documented" philosophy as the devcontainer's gh/glab CLI
@@ -236,10 +286,9 @@ RUBY
 # --- Devcontainer / CI / CLAUDE.md assets, from thecore's own samples -------
 # Single source of truth (ADR 0005) — not duplicated inside this gem. The base
 # location is resolved fresh inside `fetch_thecore_sample` on every call, through
-# one overridable point: `ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to the real
-# raw GitHub URL for thecore's `samples/` directory on `master` (thecore's own
-# default branch — double-checked directly against that repo, not assumed from
-# this gem's own `release/3` naming convention, which doesn't apply there). An
+# one overridable point: `ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to the raw
+# GitHub URL of thecore's `samples/` at the tag pinned at the top of this file
+# (THECORE_SAMPLES_REF, thecore_generators#46); a trailing slash is dropped. An
 # unset *or blank* env var falls back to the default (an explicit emptiness
 # check, not `||` alone — `ENV["X"] || default` would treat `THECORE_SAMPLES_SOURCE=""`,
 # a realistic shape for an optional env var in a compose file with no value set,
@@ -268,7 +317,9 @@ RUBY
 # chain below.
 def fetch_thecore_sample(relative_path, destination)
   source = ENV["THECORE_SAMPLES_SOURCE"]
-  source = "https://raw.githubusercontent.com/gabrieletassoni/thecore/master/samples" if source.nil? || source.empty?
+  source = THECORE_SAMPLES_DEFAULT_SOURCE if source.nil? || source.empty?
+  # A trailing slash would request `samples//<file>` (thecore_generators#46).
+  source = source.chomp("/")
 
   if source.start_with?("http://", "https://")
     get("#{source}/#{relative_path}", destination, force: true)
@@ -387,46 +438,6 @@ elsif options[:asset_pipeline].to_s != "sprockets"
     "documented in this gem's README.",
     :yellow
 end
-
-# thecore_generators#23: non-interactive mode, triggered ONLY by the explicit env var
-# below -- deliberately NOT auto-detected from tty absence the way `thecore:atom`'s
-# `TtyDetection`-based `effectively_non_interactive?` is (ADR 0006). That precedent
-# works because `AtomGenerator` runs in-process inside its own test, where stubbing
-# `$stdin.tty?`/`$stdout.tty?` (see `association_wiring_test.rb`) is meaningful. This
-# template instead always runs as a genuine separate `rails new` subprocess (its own
-# test seam spawns it via Open3), whose stdin is a pipe -- never a real tty -- even
-# when the test is legitimately simulating interactive use by feeding an answer via
-# `stdin_data`. Auto-triggering on tty absence would misfire on every such simulated-
-# interactive test run; the explicit, deliberate opt-in below avoids that with no loss
-# of real-world safety (an unattended CI run with neither var set still fails loudly
-# below, just one env var short of `thecore:atom`'s own auto-detected equivalent).
-non_interactive = !ENV["THECORE_APP_TEMPLATE_NON_INTERACTIVE"].to_s.strip.empty?
-
-run_setup_now =
-  if non_interactive
-    run_installers_raw = ENV["THECORE_APP_TEMPLATE_RUN_INSTALLERS"]
-    if run_installers_raw.nil? || run_installers_raw.strip.empty?
-      abort(
-        "THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS " \
-        "is not -- set it to \"true\" or \"false\" to say whether the installer chain " \
-        "(devise/rails_admin/active_storage/action_text/action_mailbox/erd/thecore_backend_commons/" \
-        "thecore_background_jobs) should run."
-      )
-    end
-    normalized = run_installers_raw.strip.downcase
-    unless %w[true false].include?(normalized)
-      abort(
-        "THECORE_APP_TEMPLATE_RUN_INSTALLERS must be \"true\" or \"false\", got " \
-        "#{run_installers_raw.inspect}."
-      )
-    end
-    normalized == "true"
-  else
-    yes?(
-      "Run `bundle install` and the standard installer generators (devise, rails_admin, " \
-      "active_storage, action_text, action_mailbox, erd, thecore_backend_commons, thecore_background_jobs) now? (y/n)"
-    )
-  end
 
 after_bundle do
   next unless run_setup_now

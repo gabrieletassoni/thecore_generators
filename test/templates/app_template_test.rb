@@ -5,6 +5,7 @@ require "json"
 require "yaml"
 require "uri"
 require "net/http"
+require "socket"
 
 # The App application template (thecore_generators#17/#18, ADR 0005 in the thecore repo)
 # is a Rails application template, not a Thor::Group generator — its only real entry
@@ -21,7 +22,7 @@ require "net/http"
 # and answering "no" to the template's own interactive installer-chain prompt (fed via
 # stdin) stops it from calling `bundle install`/`rails generate ...` itself either —
 # both are required together, independently, to avoid any live network call.
-class AppTemplateTest < Minitest::Test
+class AppTemplateTest < ActiveSupport::TestCase
   TEMPLATE_PATH = File.expand_path("../../lib/templates/app_template.rb", __dir__)
   # thecore_generators#18's asset-source override point, pinned at a fixture checked
   # into this gem's own test folder rather than thecore's real samples/ (which this
@@ -34,7 +35,7 @@ class AppTemplateTest < Minitest::Test
   # included) to test that checkout's samples through this template.
   REAL_SAMPLES_ENV = "THECORE_REAL_SAMPLES_DIR"
 
-  def test_core_scaffolding_matches_thecore_generators_17_acceptance_criteria
+  test "GEN-062, GEN-063, GEN-064, GEN-065, GEN-066, GEN-067 rails new -m writes the Thecore app from the samples" do
     Dir.mktmpdir do |dir|
       app_path = File.join(dir, "sample_app")
 
@@ -110,8 +111,10 @@ class AppTemplateTest < Minitest::Test
       # self-referential version constraint -- it will legitimately move on every
       # future release of thecore_generators itself, unlike the external ADR 0001
       # floors above, which only change deliberately and rarely.
-      assert_match(/^\s*gem ["']thecore_generators["'],\s*["']~>\s*3\.\d+["'],\s*group:\s*:development/, gemfile,
-        "expected thecore_generators to be added as a :development-only dependency")
+      # 3.19 is the first release with the documented `thecore:atom --with` (#48), as the VS Code
+      # extension's guard writes.
+      assert_match(/^gem "thecore_generators", "~> 3\.19", group: :development$/, gemfile,
+        "expected thecore_generators ~> 3.19 as a :development-only dependency")
 
       %w[thecore_print_commons thecore_tcp_debug thecore_download_documents thecore_dataentry_commons].each do |gem_name|
         assert_match(/^\s*#\s*gem ["']#{Regexp.escape(gem_name)}["'].*#.+/, gemfile,
@@ -179,6 +182,10 @@ class AppTemplateTest < Minitest::Test
           "expected the fetched #{file} to match the fixture byte-for-byte"
       end
 
+      # GEN-066: the template writes no root .gitignore; with --skip-git there is none.
+      refute File.exist?(File.join(app_path, ".gitignore")), "expected no root .gitignore with --skip-git"
+      assert_test_database_practices(app_path)
+
       claude_md = File.read(File.join(app_path, "CLAUDE.md"))
       assert_match(/mattpocock-skills/, claude_md, "expected the universal skill-plugin section")
       assert_match(/ask-matt/, claude_md, "expected the universal required-skill-sequence section")
@@ -194,7 +201,7 @@ class AppTemplateTest < Minitest::Test
   # Opt-in (no skip in the default suite, ATOM test standard): defined only when
   # THECORE_REAL_SAMPLES_DIR is set.
   if ENV[REAL_SAMPLES_ENV].to_s.strip != ""
-    def test_app_generated_from_real_thecore_samples_carries_pilot_practices
+    test "GEN-065 an app generated from the real thecore samples carries the pilot's practices" do
       samples_dir = real_samples_dir
       Dir.mktmpdir do |dir|
         app_path = File.join(dir, "sample_app")
@@ -227,7 +234,7 @@ class AppTemplateTest < Minitest::Test
   # own Gemfile). Nothing runs with
   # DATABASE_URL, which in the devcontainer names the host app's development database.
   if ENV["THECORE_REAL_INSTALL"] == "1"
-    def test_app_with_installers_migrates_passes_its_tests_and_eager_loads
+    test "GEN-070 with installers the app migrates, passes its tests and eager-loads" do
       Dir.mktmpdir do |dir|
         app_path = File.join(dir, "thecore_s3_app")
         env = {
@@ -417,7 +424,7 @@ class AppTemplateTest < Minitest::Test
   # for the interactive "yes" path when thecore_generators#17 shipped (see this file's
   # own git history / docs/agents/app-template.md) -- kept as a manual-verification-only path for the same
   # reason, not an oversight.
-  def test_non_interactive_mode_skips_installer_chain_when_run_installers_is_false
+  test "GEN-069 non-interactively with RUN_INSTALLERS=false the installer chain is skipped, no prompt" do
     Dir.mktmpdir do |dir|
       app_path = File.join(dir, "sample_app")
 
@@ -447,35 +454,91 @@ class AppTemplateTest < Minitest::Test
     end
   end
 
-  def test_non_interactive_mode_aborts_when_run_installers_is_unset
-    Dir.mktmpdir do |dir|
-      app_path = File.join(dir, "sample_app")
+  # GEN-069 (#47): the two variables are checked before the template writes anything, so an
+  # abort leaves `rails new`'s own skeleton as Rails wrote it.
+  test "GEN-069 non-interactively a missing or invalid RUN_INSTALLERS aborts before any write" do
+    {
+      nil => "THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS is not -- " \
+             "set it to \"true\" or \"false\"",
+      "please" => 'THECORE_APP_TEMPLATE_RUN_INSTALLERS must be "true" or "false", got "please".',
+    }.each do |value, message|
+      Dir.mktmpdir do |dir|
+        app_path = File.join(dir, "sample_app")
 
-      stdout, stderr, status = spawn_rails_new(
-        app_path, chdir: dir, stdin: "",
-        extra_env: { "THECORE_APP_TEMPLATE_NON_INTERACTIVE" => "1" }
-      )
-      refute status.success?, "expected the template to abort when the installer-chain choice is unspecified"
-      assert_match(/THECORE_APP_TEMPLATE_RUN_INSTALLERS/, stdout + stderr,
-        "expected the abort message to name the missing env var")
+        stdout, stderr, status = spawn_rails_new(
+          app_path, chdir: dir, stdin: "",
+          extra_env: { "THECORE_APP_TEMPLATE_NON_INTERACTIVE" => "1", "THECORE_APP_TEMPLATE_RUN_INSTALLERS" => value }
+        )
+        refute status.success?, "expected the template to abort with RUN_INSTALLERS=#{value.inspect}"
+        assert_includes stdout + stderr, message
+        gemfile = File.read(File.join(app_path, "Gemfile"))
+        refute_match(/^gem ["'](devise|thecore_generators)["']/, gemfile, "the template edited the Gemfile before aborting")
+        assert_match(/^gem ["']propshaft["']/, gemfile)
+        %w[.devcontainer vendor/submodules config/initializers/00_devise_orm.rb app/models/ability.rb].each do |path|
+          refute File.exist?(File.join(app_path, path)), "the template wrote #{path} before aborting"
+        end
+        assert File.exist?(File.join(app_path, "Dockerfile")), "the template removed Rails' Dockerfile before aborting"
+      end
     end
   end
 
-  def test_non_interactive_mode_aborts_when_run_installers_is_invalid
+  # GEN-065 (#46): the default source is a thecore tag pinned in the template, and the tag exists
+  # (a template release is the review point of what new apps fetch).
+  test "GEN-065 the default samples source is the pinned thecore tag, which exists" do
+    template = File.read(TEMPLATE_PATH)
+    ref = template[/^THECORE_SAMPLES_REF = "([^"]+)"$/, 1]
+    assert ref, "expected the template to pin THECORE_SAMPLES_REF"
+    assert_match(/\Asamples-\d{4}-\d{2}-\d{2}\z/, ref)
+    assert_includes template,
+      'THECORE_SAMPLES_DEFAULT_SOURCE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples"'
+    refute_match(%r{thecore/master/samples}, template, "the template must not fetch from thecore's moving master")
+
+    tags, status = Open3.capture2("git", "ls-remote", "--tags", "https://github.com/gabrieletassoni/thecore.git",
+      "refs/tags/#{ref}")
+    assert status.success?
+    assert_match(%r{\trefs/tags/#{Regexp.escape(ref)}$}, tags, "thecore has no tag #{ref}")
+    response = Net::HTTP.get_response(URI("https://raw.githubusercontent.com/gabrieletassoni/thecore/#{ref}/samples/CLAUDE.md"))
+    assert_equal "200", response.code
+  end
+
+  # GEN-065 (#46) trailing slash, over http (a local server serving the fixture), and GEN-068: an
+  # app without Propshaft built for another asset pipeline gets the Sprockets warning.
+  test "GEN-065, GEN-068 an http source with a trailing slash; the asset pipeline warning" do
+    requested = []
+    server = TCPServer.new("127.0.0.1", 0)
+    serving = Thread.new do
+      loop do
+        client = server.accept
+        path = client.gets.to_s.split[1].to_s
+        requested << path
+        while (line = client.gets) && line != "\r\n"; end # the request headers
+        file = File.join(SAMPLES_FIXTURE_DIR, path.delete_prefix("/samples/"))
+        if !path.include?("//") && path.start_with?("/samples/") && File.file?(file)
+          body = File.binread(file)
+          client.write("HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
+        else
+          client.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        end
+        client.close
+      end
+    end
+
     Dir.mktmpdir do |dir|
       app_path = File.join(dir, "sample_app")
-
       stdout, stderr, status = spawn_rails_new(
-        app_path, chdir: dir, stdin: "",
-        extra_env: {
-          "THECORE_APP_TEMPLATE_NON_INTERACTIVE" => "1",
-          "THECORE_APP_TEMPLATE_RUN_INSTALLERS" => "please"
-        }
+        app_path, chdir: dir, asset_pipeline: "--skip-asset-pipeline", quiet: false,
+        extra_env: { "THECORE_SAMPLES_SOURCE" => "http://127.0.0.1:#{server.addr[1]}/samples/" }
       )
-      refute status.success?, "expected the template to abort on an unrecognized value"
-      assert_match(/THECORE_APP_TEMPLATE_RUN_INSTALLERS/, stdout + stderr,
-        "expected the abort message to name the offending env var")
+
+      assert status.success?, "`rails new` from an http source with a trailing slash failed:\n#{stdout}\n#{stderr}"
+      assert_includes requested, "/samples/CLAUDE.md"
+      assert(requested.none? { |path| path.include?("//") }, "double slash in #{requested.grep(%r{//})}")
+      assert_equal File.read(File.join(SAMPLES_FIXTURE_DIR, "CLAUDE.md")), File.read(File.join(app_path, "CLAUDE.md"))
+      assert_match(/warning\s+this template assumes --asset-pipeline=sprockets/, stdout)
     end
+  ensure
+    serving&.kill
+    server&.close
   end
 
   private
@@ -971,7 +1034,7 @@ class AppTemplateTest < Minitest::Test
   # for thecore_generators#23's non-interactive-mode tests, merged over the base env
   # below so callers can override `THECORE_APP_TEMPLATE_NON_INTERACTIVE`/
   # `THECORE_APP_TEMPLATE_RUN_INSTALLERS` without needing to know the base env exists.
-  def spawn_rails_new(app_path, chdir:, stdin: "no\n", extra_env: {})
+  def spawn_rails_new(app_path, chdir:, stdin: "no\n", extra_env: {}, asset_pipeline: "--asset-pipeline=sprockets", quiet: true)
     # `chdir` is deliberately the scratch tmp dir, NOT this gem's own root: plain
     # `rails` (railties' exe/rails, via Rails::AppLoader.exec_app) walks *up* the
     # directory tree from cwd looking for a `bin/rails` to delegate to before it
@@ -993,8 +1056,8 @@ class AppTemplateTest < Minitest::Test
     Open3.capture3(
       env,
       "bundle", "exec", "rails", "new", app_path,
-      "--database=postgresql", "--asset-pipeline=sprockets",
-      "--skip-bundle", "--skip-git", "--quiet",
+      "--database=postgresql", asset_pipeline,
+      "--skip-bundle", "--skip-git", *("--quiet" if quiet),
       "-m", TEMPLATE_PATH,
       stdin_data: stdin,
       chdir: chdir

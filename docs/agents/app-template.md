@@ -158,7 +158,9 @@ not a bare truthiness check) bypasses the `yes?` prompt entirely. When set, a se
 `"false"` (case-insensitive) — and the template `abort`s with a message naming the missing/invalid
 var if it's absent or unrecognized, rather than silently defaulting either way. Mirrors
 `thecore:atom`'s own `validate_non_interactive_options!` fail-fast philosophy (ADR 0006): never
-guess at a required decision.
+guess at a required decision. The choice (both variables, or the interactive question) is settled at
+the very top of the template, before any write (thecore_generators#47): an abort leaves `rails new`'s
+own skeleton untouched (its `propshaft` line, its `Dockerfile`, no Thecore gem, no samples).
 
 **Deliberately NOT auto-triggered by tty absence**, unlike `thecore:atom`'s `TtyDetection`-based
 `effectively_non_interactive?` (which this gem's own generators use when run in-process). This
@@ -242,11 +244,12 @@ defined inline in the template (a `def` inside a `rails new -m` template's `inst
 content becomes a singleton method on the `AppGenerator` instance being evaluated against — safe
 and ordinary for a Rails application template, not a global `Object` pollution risk; verified
 against `Thor::Actions#apply`'s own `instance_eval(contents, path)`). The base location is
-resolved fresh on every call from `ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to
-`https://raw.githubusercontent.com/gabrieletassoni/thecore/master/samples` — **`master`, not
-`release/3`**: `thecore_generators#18`'s own ticket text said `release/3`, copying this gem's own
-branch convention, but `thecore` only has a `master` branch (double-checked directly against that
-repo before implementing, rather than trusting the ticket literally). An `http(s)` value is
+resolved fresh on every call from `ENV["THECORE_SAMPLES_SOURCE"]` (a trailing `/` dropped,
+thecore_generators#46), defaulting to `THECORE_SAMPLES_DEFAULT_SOURCE`,
+`https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples` — a
+`thecore` tag pinned at the top of the template (`samples-2026-12-13`), never the moving `master`
+(thecore_generators#46): the devcontainer scripts run on the developer's machine, so what new apps
+fetch changes only with a template release. An `http(s)` value is
 fetched over the network via Thor's `get`; anything else is treated as a local directory and read
 directly with `File.read` — `get`'s own "local" branch resolves through `source_paths`
 (`find_in_source_paths`), which this template deliberately doesn't touch just for this, so the
@@ -258,10 +261,13 @@ non-HTTP case is handled by hand instead of trying to bend `get` to do it.
 file) as a real override, silently reading a same-named file relative to whatever the current
 directory happens to be instead of falling back.
 
-**The default URL serves whatever `thecore`'s `master` carries.** A new sample (or a change to
-one) reaches apps generated from the default URL only once it's pushed there, so a `thecore`
-samples change is pushed before the template change that fetches it (spec thecore_devcontainer#5).
-`THECORE_SAMPLES_SOURCE` pointed at a local `thecore` clone exercises unpushed content.
+**The default URL serves the pinned tag.** A new sample (or a change to one) reaches apps
+generated from the default URL only once it is in a `thecore` tag the template pins. **At every
+template release whose samples changed**: push the `thecore` samples change to `master`, tag that
+commit `samples-<date>` (`git tag samples-<date> && git push origin samples-<date>`; a tag is never
+moved), set `THECORE_SAMPLES_REF` to it, then release this gem. `test/templates/app_template_test.rb`
+("GEN-065 the default samples source is the pinned thecore tag") checks the tag exists on GitHub.
+`THECORE_SAMPLES_SOURCE` pointed at a local `thecore` clone exercises unpushed content (S1).
 
 Every fetch passes `force: true` — unconditional overwrite, no interactive Thor conflict prompt.
 In the documented flow the separate, prior "Setup Devcontainer" VS Code command
