@@ -29,6 +29,36 @@ module CheckPracticesFixtures
     end
   end
 
+  PROBE_ACTION = <<~RUBY.freeze
+    RailsAdmin::Config::Actions.add_action "probe_action", :base, :root do
+        http_methods [:get]
+    end
+  RUBY
+
+  def with_action!(root = "")
+    base = root.empty? ? "config" : "#{root}/lib"
+    register_action_fix_cleanup!
+    write_fixture("#{base}/root_actions/probe_action.rb", PROBE_ACTION)
+  end
+
+  def exit_status(*cli_args)
+    status = 0
+    out, = capture_io do
+      invoke_with_argv(cli_args)
+    rescue SystemExit => e
+      status = e.status
+    end
+    [status, out]
+  end
+
+  PROBE_REQUIRE_LINE = "require Rails.root.join('config', 'root_actions', 'probe_action').to_s".freeze
+
+  # after_initialize.rb already requiring the probe action, so only its other checks report.
+  def with_probe_action_required!
+    write_fixture("config/initializers/after_initialize.rb",
+                  "Rails.application.configure do\n  config.after_initialize do\n    #{PROBE_REQUIRE_LINE}\n  end\nend\n")
+  end
+
   def with_valid_scaffold_files!
     write_fixture("config/initializers/after_initialize.rb", "Rails.application.configure do\n  config.after_initialize do\n  end\nend\n")
     write_fixture("config/initializers/assets.rb", "Rails.application.config.assets.precompile += %w( foo.js )\n")

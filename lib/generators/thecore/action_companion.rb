@@ -30,7 +30,7 @@ module Thecore
     # directory name (pluralized: "root_actions"/"member_actions") and the
     # wording used in the name-validation error message.
     module ActionCompanion
-      RAILS_ADMIN_GEM = "thecore_ui_rails_admin"
+      RAILS_ADMIN_GEM = "thecore_ui_rails_admin".freeze
 
       def self.included(base)
         base.extend(ClassMethods)
@@ -95,7 +95,7 @@ module Thecore
 
         gemspec = Thecore::Generators::WorkspaceContext.gemspec_path_for(atom_dir)
         direct = File.read(gemspec).scan(/add_(?:runtime_)?dependency[\s(]*["']([^"']+)["']/).flatten
-        return if (direct & [RAILS_ADMIN_GEM]).any? || lockfile_closure(direct).include?(RAILS_ADMIN_GEM)
+        return if direct.include?(RAILS_ADMIN_GEM) || lockfile_closure(direct).include?(RAILS_ADMIN_GEM)
 
         raise Thor::Error,
           "#{File.basename(atom_dir)} doesn't depend on #{RAILS_ADMIN_GEM}, which a RailsAdmin action needs at boot " \
@@ -108,17 +108,15 @@ module Thecore
         lockfile = File.join(host_app_root.to_s, "Gemfile.lock")
         return [] unless File.exist?(lockfile)
 
-        deps = Bundler::LockfileParser.new(File.read(lockfile)).specs.to_h { |spec| [spec.name, spec.dependencies.map(&:name)] }
-        seen = []
-        queue = names.dup
-        until queue.empty?
-          name = queue.shift
-          next if seen.include?(name)
+        deps = lockfile_dependencies(lockfile)
+        closure = Set.new
+        visit = ->(name) { deps.fetch(name, []).each(&visit) if closure.add?(name) }
+        names.each(&visit)
+        closure.to_a
+      end
 
-          seen << name
-          queue.concat(deps.fetch(name, []))
-        end
-        seen
+      def lockfile_dependencies(lockfile)
+        Bundler::LockfileParser.new(File.read(lockfile)).specs.to_h { |spec| [spec.name, spec.dependencies.map(&:name)] }
       end
 
       def action_dir_name

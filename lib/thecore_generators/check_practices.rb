@@ -329,11 +329,9 @@ module Thecore
       # #unreadable_locale_violations.
       def check_single_locale_entry(root, locales_dir, file, action_name)
         path = File.join(locales_dir, file)
-        data = begin
-          Thecore::Generators::LocaleFiles.load(File.read(path))
-        rescue Psych::Exception
-          return []
-        end
+        data = readable_locale_data(path)
+        return [] unless data
+
         locales = Thecore::Generators::LocaleFiles.locales_of(data, file)
         return [] if locales.all? { |locale| Thecore::Generators::LocaleFiles.entry?(data, locale, action_name) }
 
@@ -347,6 +345,12 @@ module Thecore
           file: path, line: 0, message: "#{action_name}: missing locale entry in #{file}",
           severity: :warning, fixable: true, code: "missing_action_locale_entry", fix: fix
         )]
+      end
+
+      def readable_locale_data(path)
+        Thecore::Generators::LocaleFiles.load(File.read(path))
+      rescue Psych::Exception
+        nil
       end
 
       # One non-fixable warning per locale file that isn't plain YAML (aliases, dates): its action

@@ -12,7 +12,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
 
   setup :prepare_destination
 
-  test "rails generate model Foo from a host-app destination_root places files in the app, with a real test file, but no default concerns and no Endpoints" do
+  test "GEN-001, GEN-003 rails generate model Foo from a host-app destination_root places files in the app, with a real test file, but no default concerns and no Endpoints" do
     run_generator ["Foo", "name:string"]
 
     assert_file "app/models/foo.rb" do |content|
@@ -39,7 +39,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
     assert_file "test/models/foo_test.rb", /class FooTest < ActiveSupport::TestCase/
   end
 
-  test "cwd inside an ATOM directory places the model, migration and test file inside that ATOM, with no default concerns" do
+  test "GEN-006 cwd inside an ATOM directory places the model, migration and test file inside that ATOM, with no default concerns" do
     build_atom_fixture!
 
     Dir.chdir(atom_dir) { run_generator ["Bar", "name:string"] }
@@ -58,7 +58,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
     assert_no_migration "db/migrate/create_bars.rb"
   end
 
-  test "--with-api-concern --with-admin-concern scaffolds starter concern files identical in shape to pre-#4 default output (regression)" do
+  test "GEN-004 --with-api-concern --with-admin-concern scaffolds starter concern files identical in shape to pre-#4 default output (regression)" do
     run_generator ["Foo", "name:string", "--with-api-concern", "--with-admin-concern"]
 
     assert_file "app/models/foo.rb" do |content|
@@ -75,7 +75,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
     assert_file "test/models/foo_test.rb", /class FooTest < ActiveSupport::TestCase/
   end
 
-  test "--with-api-concern alone scaffolds only the Api:: concern" do
+  test "GEN-004 --with-api-concern alone scaffolds only the Api:: concern" do
     run_generator ["Foo", "name:string", "--with-api-concern"]
 
     assert_file "app/models/foo.rb" do |content|
@@ -86,7 +86,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
     assert_no_file "app/models/concerns/rails_admin/foo.rb"
   end
 
-  test "--with-admin-concern alone scaffolds only the RailsAdmin:: concern" do
+  test "GEN-004 --with-admin-concern alone scaffolds only the RailsAdmin:: concern" do
     run_generator ["Foo", "name:string", "--with-admin-concern"]
 
     assert_file "app/models/foo.rb" do |content|
@@ -97,7 +97,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
     assert_file "app/models/concerns/rails_admin/foo.rb", /module RailsAdmin::Foo/
   end
 
-  test "--atom=NAME overrides placement into that ATOM independent of cwd" do
+  test "GEN-007 --atom=NAME overrides placement into that ATOM independent of cwd" do
     build_atom_fixture!
 
     # Deliberately not chdir'd into the ATOM: proves the override works from
@@ -112,7 +112,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
     assert_no_migration "db/migrate/create_bazs.rb"
   end
 
-  test "--atom=NAME pointing at a non-existent ATOM raises instead of silently falling back to host-app placement" do
+  test "GEN-009 --atom=NAME pointing at a non-existent ATOM raises instead of silently falling back to host-app placement" do
     # Thor::Base#start rescues Thor::Error and prints its message instead of
     # re-raising, unless `debug: true` is passed through — forcing that here
     # is what makes the failure observable as a raised error in the test,
@@ -123,7 +123,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
     assert_match(/does_not_exist/, error.message)
   end
 
-  test "rails generate active_record:model still works directly and is unaffected by the thecore hook" do
+  test "GEN-002 rails generate active_record:model still works directly and is unaffected by the thecore hook" do
     require "rails/generators/active_record/model/model_generator"
 
     # Bypasses run_generator (which is bound to this TestCase's configured

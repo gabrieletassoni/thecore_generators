@@ -112,7 +112,7 @@ module Thecore
           rel_path = File.join("config", "locales", file)
           created = !File.exist?(File.join(destination_root, rel_path))
 
-          create_file(rel_path, "#{File.basename(file, ".yml")}:\n") if created
+          create_file(rel_path, "#{File.basename(file, '.yml')}:\n") if created
           merge_action_locale_entry!(rel_path, key, title, created: created)
         end
       end
@@ -123,30 +123,39 @@ module Thecore
       # (YAML.dump), and says so.
       def merge_action_locale_entry!(rel_path, key, title, created: false)
         original = File.read(File.join(destination_root, rel_path))
-        begin
-          data = LocaleFiles.load(original)
-        rescue Psych::Exception => e
-          say_status :skip, "#{rel_path} can't be loaded as plain YAML (#{e.class}): add " \
-            "#{File.basename(rel_path, ".yml").split(".").last}.admin.actions.#{key} by hand", :yellow
-          return
-        end
+        data = loadable_locale_data(rel_path, original, key)
+        return unless data
 
-        locales = LocaleFiles.locales_of(data, rel_path)
-        if locales.empty?
-          say_status :skip, "#{rel_path}: no locale key#{", and its name is not a locale" if data.empty?}: add " \
-            "the entry by hand if it holds translations", :yellow
-          return
-        end
-
-        missing = locales.reject { |locale| LocaleFiles.entry?(data, locale, key) }
+        missing = LocaleFiles.locales_of(data, rel_path).reject { |locale| LocaleFiles.entry?(data, locale, key) }
         return if missing.empty?
 
-        reformatted = !created && !original.strip.empty? && YAML.dump(data) != original
+        reformatted = !created && reformatted_by_dump?(data, original)
         missing.each { |locale| add_action_entry(data, locale, key, title) }
         create_file(rel_path, YAML.dump(data), force: true, verbose: false)
-        return unless reformatted
+        say_reformatted(rel_path) if reformatted
+      end
 
-        say_status :reformatted, "#{rel_path}: rewritten as plain YAML (comments, quoting and layout are not kept)", :yellow
+      def reformatted_by_dump?(data, original)
+        !original.strip.empty? && YAML.dump(data) != original
+      end
+
+      def say_reformatted(rel_path)
+        say_status :reformatted, "#{rel_path}: rewritten as plain YAML (comments, quoting and layout are not kept)",
+                   :yellow
+      end
+
+      # The file's data, or nil (with a status line) when it isn't plain YAML or holds no locale.
+      def loadable_locale_data(rel_path, original, key)
+        data = LocaleFiles.load(original)
+        return data if LocaleFiles.locales_of(data, rel_path).any?
+
+        say_status :skip, "#{rel_path}: no locale key#{', and its name is not a locale' if data.empty?}: add " \
+                          "the entry by hand if it holds translations", :yellow
+        nil
+      rescue Psych::Exception => e
+        say_status :skip, "#{rel_path} can't be loaded as plain YAML (#{e.class}): add " \
+                          "#{File.basename(rel_path, '.yml').split('.').last}.admin.actions.#{key} by hand", :yellow
+        nil
       end
 
       def add_action_entry(data, locale, key, title)

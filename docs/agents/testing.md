@@ -30,7 +30,18 @@ bundle exec rake test
 bundle exec ruby -Itest test/generators/thecore/model_generator_test.rb   # single file
 ```
 
-Key test files:
+Key test files (every test name starts with the Behaviour inventory entry ids it covers,
+`GEN-0xx`):
+
+- `test/generators/thecore/generator_hook_test.rb` — the `:thecore` ORM hook (GEN-001, GEN-002,
+  GEN-012).
+- `test/generators/thecore/exit_status_test.rb` — guard errors exit 1 through `Klass.start`, as
+  `bin/rails generate` runs them (`test/support/exit_status.rb`).
+- `test/generators/thecore/cli_options_test.rb` — unknown options, `--non-interactive` on the action
+  generators, plain `--atom` names.
+- `test/generators/thecore/action_locale_entries_test.rb` / `action_targets_test.rb` — the action
+  generators' locale entries, starter JS and the ATOM `thecore_ui_rails_admin` check.
+- `test/tasks/check_practices_checks_test.rb` — Scaffold Files, Models, unreadable locale files.
 
 - `test/generators/thecore/workspace_context_test.rb` — ATOM detection edge cases.
 - `test/generators/thecore/model_generator_test.rb` / `migration_generator_test.rb` — placement,
@@ -66,7 +77,8 @@ Key test files:
   this gem that mutate `test/dummy` directly rather than a `Rails::Generators::TestCase` tmp
   `destination_root`.
 - `test/tasks/check_practices_task_test.rb` — invokes `Rake::Task["thecore:check_practices"]`
-  in-process, covering Scaffold Files + Models: both context types, `--atom=NAME` scoping and
+  in-process, covering the task contract (text and `--json` output, exit 1 only on errors) and the
+  scope; previously also Scaffold Files + Models: both context types, `--atom=NAME` scoping and
   its unknown-atom error, the ADR 0001/0004 model-check rescoping (zero violations for a
   concern-less model, orphan include, missing marker), text vs. `--json` output shape, and the
   exit-code contract.
@@ -86,7 +98,10 @@ Key test files:
   into an unrelated fixture ATOM first, and a companion shared by two action kinds with the
   same action name being fixed once without tripping Thor's file-collision prompt.
 - `test/generators/thecore/association_wiring_test.rb` — interactive/non-interactive cardinality
-  prompt, idempotent re-runs, cross-boundary logging, header-comment presence. Builds generator
+  prompt, idempotent re-runs, cross-boundary logging, header-comment presence, polymorphic and
+  missing-target skips, the `config.to_prepare` registration (`app/models/post.rb` is written in
+  `setup`: a target found nowhere is not wired). `--flags` go in the options array (Thor drops
+  them from the arguments array). Builds generator
   instances directly (`Thecore::Generators::MigrationGenerator.new`/`ModelGenerator.new`) rather
   than using `run_generator`, since it exercises both host classes' independent
   `create_migration_file` overrides in the same file.
@@ -105,3 +120,10 @@ Key test files:
 - Opt-in seams, defined only when their variable is set (the default suite has no skips): S1/S2 (`THECORE_REAL_SAMPLES_DIR`, the real
   `thecore` samples) and S3 (`THECORE_REAL_INSTALL=1`, the App template's real installer chain,
   `docs/agents/app-template.md`).
+
+Local runs in the devcontainer: the end-to-end `thecore:atom` tests run the generated ATOM's
+`bin/rails db:create`, which with the devcontainer's `DATABASE_URL` creates only the development
+database; run them as `env -u DATABASE_URL bundle exec rake test` (CI sets no `DATABASE_URL`). Their
+child `bundle exec` processes run outside this gem's bundle path (`Bundler.with_unbundled_env`), so
+this gem's bundle must also be installed where they look (`env -u BUNDLE_APP_CONFIG bundle install`
+once).

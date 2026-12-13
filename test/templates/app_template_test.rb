@@ -460,7 +460,7 @@ class AppTemplateTest < ActiveSupport::TestCase
     {
       nil => "THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS is not -- " \
              "set it to \"true\" or \"false\"",
-      "please" => 'THECORE_APP_TEMPLATE_RUN_INSTALLERS must be "true" or "false", got "please".',
+      "please" => 'THECORE_APP_TEMPLATE_RUN_INSTALLERS must be "true" or "false", got "please".'
     }.each do |value, message|
       Dir.mktmpdir do |dir|
         app_path = File.join(dir, "sample_app")
@@ -490,7 +490,8 @@ class AppTemplateTest < ActiveSupport::TestCase
     assert ref, "expected the template to pin THECORE_SAMPLES_REF"
     assert_match(/\Asamples-\d{4}-\d{2}-\d{2}\z/, ref)
     assert_includes template,
-      'THECORE_SAMPLES_DEFAULT_SOURCE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples"'
+      'THECORE_SAMPLES_DEFAULT_SOURCE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/' \
+      "\#{THECORE_SAMPLES_REF}/samples\""
     refute_match(%r{thecore/master/samples}, template, "the template must not fetch from thecore's moving master")
 
     tags, status = Open3.capture2("git", "ls-remote", "--tags", "https://github.com/gabrieletassoni/thecore.git",
@@ -513,7 +514,7 @@ class AppTemplateTest < ActiveSupport::TestCase
         requested << path
         while (line = client.gets) && line != "\r\n"; end # the request headers
         file = File.join(SAMPLES_FIXTURE_DIR, path.delete_prefix("/samples/"))
-        if !path.include?("//") && path.start_with?("/samples/") && File.file?(file)
+        if path.exclude?("//") && path.start_with?("/samples/") && File.file?(file)
           body = File.binread(file)
           client.write("HTTP/1.1 200 OK\r\nContent-Length: #{body.bytesize}\r\nConnection: close\r\n\r\n#{body}")
         else
@@ -526,7 +527,7 @@ class AppTemplateTest < ActiveSupport::TestCase
     Dir.mktmpdir do |dir|
       app_path = File.join(dir, "sample_app")
       stdout, stderr, status = spawn_rails_new(
-        app_path, chdir: dir, asset_pipeline: "--skip-asset-pipeline", quiet: false,
+        app_path, chdir: dir, flags: ["--skip-asset-pipeline"],
         extra_env: { "THECORE_SAMPLES_SOURCE" => "http://127.0.0.1:#{server.addr[1]}/samples/" }
       )
 
@@ -1034,7 +1035,7 @@ class AppTemplateTest < ActiveSupport::TestCase
   # for thecore_generators#23's non-interactive-mode tests, merged over the base env
   # below so callers can override `THECORE_APP_TEMPLATE_NON_INTERACTIVE`/
   # `THECORE_APP_TEMPLATE_RUN_INSTALLERS` without needing to know the base env exists.
-  def spawn_rails_new(app_path, chdir:, stdin: "no\n", extra_env: {}, asset_pipeline: "--asset-pipeline=sprockets", quiet: true)
+  def spawn_rails_new(app_path, chdir:, stdin: "no\n", extra_env: {}, flags: %w[--asset-pipeline=sprockets --quiet])
     # `chdir` is deliberately the scratch tmp dir, NOT this gem's own root: plain
     # `rails` (railties' exe/rails, via Rails::AppLoader.exec_app) walks *up* the
     # directory tree from cwd looking for a `bin/rails` to delegate to before it
@@ -1056,8 +1057,8 @@ class AppTemplateTest < ActiveSupport::TestCase
     Open3.capture3(
       env,
       "bundle", "exec", "rails", "new", app_path,
-      "--database=postgresql", asset_pipeline,
-      "--skip-bundle", "--skip-git", *("--quiet" if quiet),
+      "--database=postgresql", *flags,
+      "--skip-bundle", "--skip-git",
       "-m", TEMPLATE_PATH,
       stdin_data: stdin,
       chdir: chdir

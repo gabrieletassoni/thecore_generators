@@ -107,7 +107,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     assert_file AFTER_INITIALIZE do |content|
       assert_equal 1, content.scan("Post.send(:include, ConcernPost)").size
     end
-    assert_match(/skip\s+config\/initializers\/concern_post\.rb already has `has_many :comments`/, output)
+    assert_match(%r{skip\s+config/initializers/concern_post\.rb already has `has_many :comments`}, output)
   end
 
   test "GEN-017 the owning name comes from the table; belongs_to is a reference; --no-migration wires nothing" do
@@ -162,7 +162,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     invoke!(gen)
 
     assert_equal ["Inverse association on Post for this reference (has_many/has_one/skip)?",
-      { default: "has_many", limited_to: %w[has_many has_one skip] }], asked
+                  { default: "has_many", limited_to: %w[has_many has_one skip] }], asked
     assert_file concern_path("post") do |content|
       assert_match(/has_one :comment$/, content)
       refute_match(/has_many/, content)
@@ -186,7 +186,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     assert_no_file concern_path("commentable")
     assert_no_file AFTER_INITIALIZE
     assert_match(/skip\s+commentable is polymorphic: write the inverse association by hand on each owner model, e\.g\. `has_many :comments, as: :commentable`/,
-      output)
+                 output)
   end
 
   test "GEN-019 a reference to a model found nowhere writes nothing and names the association to add later" do
@@ -194,8 +194,8 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
     assert_no_file concern_path("owner")
     assert_no_file AFTER_INITIALIZE
-    assert_match(/skip\s+Owner is not in app\/models of this app or of any ATOM: nothing written\. Once it exists, add `has_many :quxes` to it \(or run this generator again\)/,
-      output)
+    assert_match(%r{skip\s+Owner is not in app/models of this app or of any ATOM: nothing written\. Once it exists, add `has_many :quxes` to it \(or run this generator again\)},
+                 output)
   end
 
   test "GEN-020 cross-boundary: the concern is written where the generator ran, the dependency only logged" do
@@ -221,7 +221,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
     # Host app to ATOM.
     output = generate_migration("AddPostRefToLikes", "post:references")
-    assert_match(/Add a Gemfile dependency in the host app, e\.g\.: gem "atom_b", path: "vendor\/submodules\/atom_b"/, output)
+    assert_match(%r{Add a Gemfile dependency in the host app, e\.g\.: gem "atom_b", path: "vendor/submodules/atom_b"}, output)
     assert_file concern_path("post"), /has_many :likes/
   end
 

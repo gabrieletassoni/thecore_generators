@@ -18,6 +18,6 @@ module AtomFixture
   def build_atom_fixture!
     FileUtils.mkdir_p(atom_dir)
     File.write(File.join(atom_dir, "#{ATOM_NAME}.gemspec"),
-      %(Gem::Specification.new do |spec|\n  spec.add_dependency "thecore_ui_rails_admin", "~> 3.0"\nend\n))
+               %(Gem::Specification.new do |spec|\n  spec.add_dependency "thecore_ui_rails_admin", "~> 3.0"\nend\n))
   end
 end

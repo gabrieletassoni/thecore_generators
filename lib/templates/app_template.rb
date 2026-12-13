@@ -18,7 +18,7 @@
 # `master`: a template release is the review point of what new apps fetch. When samples/ changes,
 # tag thecore (`samples-<date>`) and bump this pin in the same thecore_generators release.
 THECORE_SAMPLES_REF = "samples-2026-12-13"
-THECORE_SAMPLES_DEFAULT_SOURCE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples"
+THECORE_SAMPLES_DEFAULT_SOURCE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples".freeze
 
 # --- Installer-chain choice, before anything is written (thecore_generators#47) ------------
 # thecore_generators#23: non-interactive mode, triggered ONLY by the explicit env var
@@ -60,7 +60,6 @@ run_setup_now =
       "active_storage, action_text, action_mailbox, erd, thecore_backend_commons, thecore_background_jobs) now? (y/n)"
     )
   end
-
 
 # --- Core Gemfile stack ------------------------------------------------------
 # Always added, uncommented — every Thecore host app needs these (see thecore's own
@@ -316,10 +315,9 @@ RUBY
 # already applies to `bundle_command`/`rails_command` failures in the installer
 # chain below.
 def fetch_thecore_sample(relative_path, destination)
-  source = ENV["THECORE_SAMPLES_SOURCE"]
-  source = THECORE_SAMPLES_DEFAULT_SOURCE if source.nil? || source.empty?
   # A trailing slash would request `samples//<file>` (thecore_generators#46).
-  source = source.chomp("/")
+  source = ENV["THECORE_SAMPLES_SOURCE"].to_s.chomp("/")
+  source = THECORE_SAMPLES_DEFAULT_SOURCE if source.empty?
 
   if source.start_with?("http://", "https://")
     get("#{source}/#{relative_path}", destination, force: true)

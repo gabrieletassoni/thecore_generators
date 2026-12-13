@@ -42,7 +42,7 @@ module Thecore
       # A documented no-op (thecore_generators#34, GEN-014): this generator never prompts, but the
       # VS Code extension passes the flag to every generator it runs.
       class_option :non_interactive, type: :boolean, default: false,
-        desc: "Accepted for scripted callers; this generator never prompts"
+                                     desc: "Accepted for scripted callers; this generator never prompts"
 
       def validate_action_name!
         validate_action_name_for_kind!

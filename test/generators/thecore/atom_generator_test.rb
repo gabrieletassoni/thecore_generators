@@ -450,7 +450,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     error = assert_raises(SystemExit) { capture(:stderr) { run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS } }
 
     assert_equal 1, error.status
-    assert_match(/\AFailed to fetch ATOM_CLAUDE\.md from #{Regexp.escape(ENV["THECORE_SAMPLES_SOURCE"])} \(Errno::ENOENT: .*\) -- aborting the thecore:atom generator before it wrote anything\. Set THECORE_SAMPLES_SOURCE to override the source\.\z/,
+    assert_match(/\AFailed to fetch ATOM_CLAUDE\.md from #{Regexp.escape(ENV['THECORE_SAMPLES_SOURCE'])} \(Errno::ENOENT: .*\) -- aborting the thecore:atom generator before it wrote anything\. Set THECORE_SAMPLES_SOURCE to override the source\.\z/,
       error.message)
     assert_equal [], Dir.children(File.join(destination_root, "vendor", "submodules"))
     assert_equal before, File.read(File.join(destination_root, "Gemfile"))

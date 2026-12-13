@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 module Thecore
   module Generators
     # Extended by every thecore generator class (thecore_generators#32, GEN-009/027/036): a guard's

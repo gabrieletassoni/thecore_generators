@@ -6,7 +6,7 @@ Rails-native generators for Thecore 3 apps and ATOMs. It hooks Rails' own `rails
 
 ```
 lib/thecore_generators/       railtie.rb (ORM registration + rake tasks), check_practices.rb, version.rb
-lib/generators/thecore/       workspace_context.rb, atom_aware.rb, association_wiring.rb, companion_files.rb,
+lib/generators/thecore/       workspace_context.rb, atom_aware.rb, exit_on_failure.rb, association_wiring.rb, companion_files.rb, locale_files.rb,
                               action_companion.rb, sample_fetcher.rb, tty_detection.rb,
                               model/, migration/, root_action/, member_action/, collection_action/, atom/
 lib/templates/app_template.rb the `rails new -m` App template
@@ -78,7 +78,8 @@ Europe/Rome, `schedule:`) and at release, the line runs:
 - **sbom**: the gem SBOM (CycloneDX JSON 1.7) and its `.sha256`.
 - **licences**: the licence gate on the SBOM, **blocking** (`licence-gate: blocking`).
 
-Release: bump `lib/thecore_generators/version.rb` (currently `3.20.0`) and `CHANGELOG.md`, and push
+When `thecore` `samples/` changed, tag it first and pin the tag in the App template
+(`THECORE_SAMPLES_REF`, `docs/agents/app-template.md`). Release: bump `lib/thecore_generators/version.rb` (currently `3.21.0`) and `CHANGELOG.md`, and push
 to `release/3`. The line's publish job runs only on `release/3`, only when every job above is green
 and only for a version with no tag yet: it verifies the SBOM, pushes the gem to RubyGems.org
 (skipping a version already there), tags it and creates the GitHub release with the SBOM, its
