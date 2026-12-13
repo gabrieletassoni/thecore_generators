@@ -49,9 +49,15 @@ module Thecore
         # append to it again, and hand edits are not accounted for.
       RUBY
 
+      # The registrations go into `config.to_prepare` (thecore_generators#36, ADR 0003 as amended):
+      # it runs at boot and again after every development code reload, which gives the reloaded
+      # target model a fresh class without the concern. The `after_initialize` block is kept for
+      # the action generators' require lines.
       AFTER_INITIALIZE_TEMPLATE = <<~RUBY.freeze
         Rails.application.configure do
             config.after_initialize do
+            end
+            config.to_prepare do
             end
         end
       RUBY
@@ -80,15 +86,33 @@ module Thecore
         reference_attributes.each { |attribute| wire_inverse_association(owning_table_name, attribute) }
       end
 
+      # Nothing is written that could break the next boot (thecore_generators#35): a polymorphic
+      # reference has no single target model, and a target found nowhere would make the
+      # registration raise NameError at boot.
       def wire_inverse_association(owning_table_name, attribute)
+        if attribute.polymorphic?
+          say_status :skip, "#{attribute.name} is polymorphic: write the inverse association by hand on each " \
+            "owner model, e.g. `has_many :#{owning_table_name}, as: :#{attribute.name}`", :yellow
+          return
+        end
+
         target_class_name = attribute.singular_name.camelize
+        target_root = Thecore::Generators::WorkspaceContext.model_root_for(
+          class_name: target_class_name, app_root: host_app_root
+        )
+        if target_root.nil?
+          say_status :skip, "#{target_class_name} is not in app/models of this app or of any ATOM: nothing " \
+            "written. Once it exists, add `has_many :#{owning_table_name}` to it (or run this generator again)", :yellow
+          return
+        end
+
         cardinality = prompt_cardinality_for(target_class_name)
         return if cardinality == :skip
 
         association_line = association_line_for(cardinality, owning_table_name)
         write_target_concern(target_class_name, association_line)
-        register_after_initialize(target_class_name)
-        log_cross_boundary_dependency(target_class_name)
+        register_concern(target_class_name)
+        log_cross_boundary_dependency(target_class_name, target_root)
       end
 
       def association_line_for(cardinality, owning_table_name)
@@ -163,7 +187,11 @@ module Thecore
         insert_into_file(concern_path, "    #{association_line}\n", after: /included do\n/)
       end
 
-      def register_after_initialize(target_class_name)
+      # Registers the concern in `config/initializers/after_initialize.rb`, inside its
+      # `config.to_prepare do` block (added before the file's last `end` when missing, at the
+      # indentation of the file's own `config.` lines). A registration already anywhere in the file,
+      # e.g. in `config.after_initialize` from before thecore_generators#36, is left as it is.
+      def register_concern(target_class_name)
         path = "config/initializers/after_initialize.rb"
         full_path = File.join(destination_root, path)
 
@@ -173,7 +201,11 @@ module Thecore
         content = File.read(full_path)
         return if content.include?(registration_line)
 
-        insert_into_file(path, "        #{registration_line}\n", after: /config\.after_initialize do\n/)
+        indent = content[/^( +)config\./, 1] || "  "
+        unless content.match?(/^ *config\.to_prepare do\n/)
+          insert_into_file(path, "#{indent}config.to_prepare do\n#{indent}end\n", before: /^end\s*\z/)
+        end
+        insert_into_file(path, "#{indent * 2}#{registration_line}\n", after: /^ *config\.to_prepare do\n/)
       end
 
       # Cross-boundary case (ADR 0003): the concern always lives in the
@@ -182,11 +214,8 @@ module Thecore
       # `TargetModel.send(:include, ...)` line depends on that model's
       # constant being loaded, which requires a real gem/path dependency a
       # human has to add. We only log it — never edit a gemspec/Gemfile.
-      def log_cross_boundary_dependency(target_class_name)
-        target_root = Thecore::Generators::WorkspaceContext.model_root_for(
-          class_name: target_class_name, app_root: host_app_root
-        )
-        return if target_root.nil? || target_root == destination_root
+      def log_cross_boundary_dependency(target_class_name, target_root)
+        return if target_root == destination_root
 
         own_is_atom = destination_root != host_app_root
         target_is_atom = target_root != host_app_root

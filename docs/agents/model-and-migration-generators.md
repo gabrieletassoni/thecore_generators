@@ -77,8 +77,8 @@ such folder, so this module resolves it from the invoking process's `Dir.pwd` in
   `AssociationWiring` (below): given a model's class name, finds which app/ATOM its
   `app/models/<name>.rb` file actually lives under (host app's own `app/models` first, then each
   valid ATOM under `vendor/submodules/`, alphabetically). Returns the absolute app/ATOM root, or
-  `nil` if the model doesn't exist anywhere yet — callers treat "not found" as "assume same
-  app/ATOM" (best-effort, not a hard requirement).
+  `nil` if the model doesn't exist anywhere yet — `AssociationWiring` then wires nothing
+  (thecore_generators#35).
 
 **The `Dir.pwd`-reset gotcha** (why `--atom=NAME` exists at all, not just cwd-detection): a
 generator process's own `Dir.pwd` is **not** reliable to lean on when the invoker is anything
@@ -194,6 +194,12 @@ is blank, or when none of the attributes are `reference?`.
 
 For each `references` attribute found:
 
+0. **Skips** (thecore_generators#35): a polymorphic reference (`commentable:references{polymorphic}`)
+   has no single target model, so nothing is written and a `skip` status says to write the inverse
+   by hand on each owner (`has_many :comments, as: :commentable`). A target model that
+   `WorkspaceContext.model_root_for` finds nowhere (not yet generated) is skipped too, with a
+   yellow status naming the association to add once it exists: a registration of a missing
+   constant would make every later boot raise `NameError`.
 1. **Cardinality prompt** (`prompt_cardinality_for`) — with a real TTY (both `$stdin.tty?` and
    `$stdout.tty?`) and no `--non-interactive` flag, asks via Thor's own `ask`/`limited_to:`:
    `"Inverse association on <TargetModel> for this reference (has_many/has_one/skip)?"`,
@@ -214,12 +220,17 @@ For each `references` attribute found:
    `say_status :skip` instead of duplicating it. A second, later migration adding a *different*
    reference to the *same* target model appends into the same existing concern file rather than
    creating a second one.
-4. **Register the `after_initialize` include** (`register_after_initialize`) —
-   `config/initializers/after_initialize.rb` is created from a fixed
-   `Rails.application.configure do config.after_initialize do end end` template if it doesn't
-   exist yet, and `TargetModel.send(:include, ConcernTargetModel)` is inserted inside the
-   `config.after_initialize do\n` block — again idempotently (skipped if that exact registration
-   line is already present).
+4. **Register the concern in `config.to_prepare`** (`register_concern`, thecore_generators#36,
+   ADR 0003 as amended) — `config/initializers/after_initialize.rb` is created, if missing, as
+   `Rails.application.configure do` with an empty `config.after_initialize do ... end` block (kept
+   for the action generators' require lines) and a `config.to_prepare do ... end` block;
+   `TargetModel.send(:include, ConcernTargetModel)` goes at the top of the `to_prepare` block,
+   which runs at boot and again after every development code reload (a reload gives the target a
+   fresh class without the concern; the old `after_initialize` registration lost the inverse
+   association until a restart). A file without the block (written by an action generator, by
+   `thecore:atom`, or before 3.21.0) gets it before its last `end`, at the indentation of its own
+   `config.` lines, the registration indented twice that. A registration already anywhere in the
+   file, including an old `after_initialize` one, is left alone and not repeated.
 5. **Cross-boundary logging** (`log_cross_boundary_dependency`) — per ADR 0003, the generated
    concern **always** lives in the *invoking* app/ATOM (`destination_root`), never the target
    model's own, even when the target model actually lives elsewhere. This matters because the

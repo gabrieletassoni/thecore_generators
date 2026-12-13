@@ -135,8 +135,8 @@ Rails' own generators only ever wire the owning (`belongs_to`) side of a `refere
 `add_reference` column — the inverse `has_many`/`has_one` side has always been a manual
 follow-up. `rails generate model`/`migration` now write that missing inverse side
 automatically into the *target* model's own canonical concern
-(`config/initializers/concern_<target_model>.rb`, wired up via
-`config/initializers/after_initialize.rb`):
+(`config/initializers/concern_<target_model>.rb`, included from the `config.to_prepare` block of
+`config/initializers/after_initialize.rb`, so it survives development code reloads):
 
 ```bash
 rails generate migration AddPostRefToComments post:references
@@ -152,8 +152,10 @@ an already-written association line, and a later, different reference onto the s
 appends into the same existing concern file. When the target model lives in a different ATOM
 than the one being generated into, the concern is still written into the *invoking* app/ATOM
 (never the target's own) and the generator logs — but never edits — the gemspec/Gemfile
-dependency line a human needs to add so that include actually resolves. Full mechanics in
-`CLAUDE.md`.
+dependency line a human needs to add so that include actually resolves. Nothing is wired for a
+polymorphic reference (write the inverse by hand on each owner) or for a target model that doesn't
+exist yet: a status line names the association to add later, so the next boot can't fail. Full
+mechanics in `docs/agents/model-and-migration-generators.md`.
 
 ### `rails generate thecore:root_action NAME`
 
