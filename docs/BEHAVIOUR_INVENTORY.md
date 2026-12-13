@@ -98,11 +98,11 @@ IMAS and mytask-default.
 | GEN-007 | host contract | confirmed | existing, not id-named: `test/generators/thecore/model_generator_test.rb`, `migration_generator_test.rb` |
 | GEN-008 | host contract | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
 | GEN-009 | host contract | confirmed | `test/generators/thecore/exit_status_test.rb` |
-| GEN-010 | security | disputed: [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34) | |
+| GEN-010 | security | confirmed | `test/generators/thecore/cli_options_test.rb` |
 | GEN-011 | data integrity | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
 | GEN-012 | other | confirmed | existing, not id-named: `test/generators/thecore/workspace_context_test.rb` |
 | GEN-013 | other | confirmed | |
-| GEN-014 | host contract | disputed: [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34) | |
+| GEN-014 | host contract | confirmed | `test/generators/thecore/cli_options_test.rb` |
 
 **GEN-001 Plain rails generate model is Thecore's.** Given a host app that bundles
 thecore_generators, when `bin/rails g model Foo name:string`, then the output starts with
@@ -163,10 +163,12 @@ writes nothing and exits 1; run from inside `vendor/submodules/nogem` without `-
 `<app>/vendor/submodules/nogem is under vendor/submodules/ but has no gemspec - not a valid Thecore ATOM.`,
 writes nothing, exit 1. Fixed in 3.21.0 (#32): before it, every guard error exited 0.
 
-**GEN-010 --atom with path segments.** *Today*: Given the same app, when `bin/rails g model Thing3
---atom=../../app`, then it prints `No ATOM named '../../app' found at <app>/vendor/submodules/../../app (expected a ../../app.gemspec or ../../app.gemspec inside it).`
-and writes nothing; a path that does hold a matching `<basename>.gemspec` would be accepted as the
-target (read only). *Intended* (maintainer, 2026-12-13, [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34)): an `--atom` value that isn't a plain ATOM name (`/\A[a-zA-Z0-9][\w.-]*\z/`) is refused with the same `No ATOM named '<value>' found at …` message, exit 1.
+**GEN-010 --atom takes only a plain ATOM name.** Given the same app, when `bin/rails g model Thing3
+--atom=../../outside` (even with `outside/outside.gemspec` there), then it prints
+`No ATOM named '../../outside' found at <app>/vendor/submodules/../../outside (expected a ../../outside.gemspec or ../../outside.gemspec inside it).`,
+writes nothing and exits 1. Only names matching `/\A[a-zA-Z0-9][\w.-]*\z/` resolve (`thecore-spot-overrides`
+does; `../x`, `a/b`, `.hidden`, `/abs` don't), in every generator and in `thecore:check_practices -- --atom=`.
+Fixed in 3.21.0 (#34): before it, a path reaching a matching `<basename>.gemspec` was accepted as the target.
 
 **GEN-011 An enclosing ATOM is never a target.** Given an `app_root` that itself sits inside some
 `vendor/submodules/<x>/` tree (an ATOM's own Dummy app, a gem's test tmp dir), when the working
@@ -182,10 +184,12 @@ bar:string --atom=acme`, then the migration lands in `vendor/submodules/acme/db/
 (`db_migrate_path` override), otherwise in the app's `db/migrate` (read only for the standalone
 attribute case; placement covered by `migration_generator_test.rb`).
 
-**GEN-014 Unknown options are ignored.** *Today*: Given the same app, when `bin/rails g model Foo2
+**GEN-014 Unknown options are ignored.** Given the same app, when `bin/rails g model Foo2
 name:string --bogus-flag --non-interactive`, then `app/models/foo2.rb` and its migration are
-created without any warning, exit 0; `bin/rails g thecore:root_action probe_x --non-interactive`
-likewise generates the action (the action generators declare no `--non-interactive`). *Intended* (maintainer, 2026-12-13, [#34](https://github.com/gabrieletassoni/thecore_generators/issues/34)): unknown options stay ignored; the three action generators declare `--non-interactive` as a documented no-op.
+created without any warning, exit 0. The three action generators declare `--non-interactive`
+(boolean, "Accepted for scripted callers; this generator never prompts"), so
+`bin/rails g thecore:root_action probe_x --non-interactive` generates the action. Fixed in 3.21.0
+(#34): before it, the action generators didn't declare the flag the VS Code extension passes them.
 
 ## Association wiring
 

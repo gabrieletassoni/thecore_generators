@@ -2,6 +2,10 @@
 
 > Moved verbatim from `CLAUDE.md` on 2026-11-11 (CompanionFiles, ActionCompanion, RootActionGenerator, MemberActionGenerator, CollectionActionGenerator). `CLAUDE.md` points here; keep this file accurate whenever the behaviour it describes changes.
 
+All three action generators take `--atom=NAME` (`AtomAware`) and declare `--non-interactive` as a
+documented no-op (thecore_generators#34): they never prompt, but the VS Code extension passes the
+flag to every generator it runs. Other unknown options are ignored, as in every Rails generator.
+
 ## `Thecore::Generators::CompanionFiles` (`lib/generators/thecore/companion_files.rb`)
 
 Shared by Thecore's own custom-action generators — introduced by `RootActionGenerator`
