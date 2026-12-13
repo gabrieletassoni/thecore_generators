@@ -1,4 +1,5 @@
 require "rails/generators/named_base"
+require "generators/thecore/exit_on_failure"
 require "generators/thecore/atom_aware"
 require "generators/thecore/companion_files"
 require "generators/thecore/action_companion"
@@ -28,6 +29,8 @@ module Thecore
     # (lib/collection_actions or config/collection_actions),
     # pluralization, and validation wording to fall out correctly.
     class CollectionActionGenerator < Rails::Generators::NamedBase
+      extend Thecore::Generators::ExitOnFailure
+
       include Thecore::Generators::AtomAware
       include Thecore::Generators::CompanionFiles
       include Thecore::Generators::ActionCompanion

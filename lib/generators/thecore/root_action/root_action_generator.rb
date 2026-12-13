@@ -1,4 +1,5 @@
 require "rails/generators/named_base"
+require "generators/thecore/exit_on_failure"
 require "generators/thecore/atom_aware"
 require "generators/thecore/companion_files"
 require "generators/thecore/action_companion"
@@ -41,6 +42,8 @@ module Thecore
     # RailsAdmin `:root` action type and its fetch + ActionCable-broadcast
     # example) are Root-specific.
     class RootActionGenerator < Rails::Generators::NamedBase
+      extend Thecore::Generators::ExitOnFailure
+
       include Thecore::Generators::AtomAware
       include Thecore::Generators::CompanionFiles
       include Thecore::Generators::ActionCompanion

@@ -1,4 +1,5 @@
 require "rails/generators/named_base"
+require "generators/thecore/exit_on_failure"
 require "generators/thecore/tty_detection"
 require "generators/thecore/sample_fetcher"
 require "shellwords"
@@ -31,6 +32,8 @@ module Thecore
     # path. The ATOM's own Gemfile is instead mutated via plain #append_to_file calls
     # against an explicit relative path.
     class AtomGenerator < Rails::Generators::NamedBase
+      extend Thecore::Generators::ExitOnFailure
+
       class_option :non_interactive, type: :boolean, default: false,
         desc: "Skip all interactive prompts; every required value must be supplied " \
               "via --summary/--description/--author/--email/--url, and the Thecore " \

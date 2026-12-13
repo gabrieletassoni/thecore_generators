@@ -236,6 +236,10 @@ so it's available on both host generator classes automatically.
 
 ## Key invariants and gotchas
 
+- **Guard errors exit 1.** Every generator class `extend`s `Thecore::Generators::ExitOnFailure`
+  (`lib/generators/thecore/exit_on_failure.rb`, thecore_generators#32): Thor prints the
+  `Thor::Error` message and exits 1, where Rails' generators default to exit 0.
+
 - **Never reimplement ActiveRecord's own generator logic.** Every override in this gem calls
   `super` first (or last, for placement-only overrides like `db_migrate_path`) and adds behavior
   on top — attribute parsing, template rendering, and migration-content generation are 100%

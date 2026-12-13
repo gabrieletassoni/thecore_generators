@@ -1,4 +1,5 @@
 require "rails/generators/active_record/migration/migration_generator"
+require "generators/thecore/exit_on_failure"
 require "generators/thecore/atom_aware"
 require "generators/thecore/association_wiring"
 
@@ -22,6 +23,8 @@ module Thecore
     #     attributes and writes the missing inverse `has_many`/`has_one` side
     #     into the target model's concern (ADR 0003 in the thecore repo).
     class MigrationGenerator < ActiveRecord::Generators::MigrationGenerator
+      extend Thecore::Generators::ExitOnFailure
+
       include Thecore::Generators::AtomAware
       include Thecore::Generators::AssociationWiring
 
