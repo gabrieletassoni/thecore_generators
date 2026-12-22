@@ -250,8 +250,9 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_includes output, "git submodule add -b release/3 <remote-url> vendor/submodules/tcp_debugger"
     assert_includes output, 'gem "tcp_debugger", path: "vendor/submodules/tcp_debugger"'
     assert_includes output, "bundle update tcp_debugger --conservative"
-    # The ATOM's own tests, the way the line runs them.
-    assert_includes output, "bundle install && (cd test/dummy && bin/rails db:create) && bundle exec rake test"
+    # The ATOM's own tests, the way the line runs them; RAILS_ENV=test creates the test database also
+    # under the devcontainer's DATABASE_URL, where a plain db:create makes only the development one (#55).
+    assert_includes output, "bundle install && (cd test/dummy && RAILS_ENV=test bin/rails db:create) && bundle exec rake test"
     assert_file "Gemfile", /gem "tcp_debugger", path: "vendor\/submodules\/tcp_debugger"/
 
     assert_generated_atom_passes_line_test(atom)
@@ -576,7 +577,8 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
 
   # The freshly generated ATOM passes its own suite, untouched, on PostgreSQL, run the way the
   # ATOM CI line's test job (ci/bin/test on atom-ci/v3) runs it: `bundle install` in the ATOM's
-  # own bundle (outside this gem's), `bin/rails db:create` in test/dummy, `rake test` from the
+  # own bundle (outside this gem's), `RAILS_ENV=test bin/rails db:create` in test/dummy (what the
+  # next steps print, #55), `rake test` from the
   # ATOM's root. The database server is whatever the dummy's database.yml/DATABASE_URL resolve to
   # (`db` in the devcontainer, the PG* service in CI); the test-database rule keeps it on
   # tcp_debugger_test either way.
@@ -593,7 +595,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     # JUNIT_REPORT_DIR removed: this suite's own CI sets it, and inherited by the ATOM it would
     # switch the ATOM's output to the JUnit reporter and empty this gem's own report directory.
     env = { "BUNDLE_GEMFILE" => File.join(atom_path, "Gemfile"), "JUNIT_REPORT_DIR" => nil }
-    steps = [["bundle install --quiet", atom_path], ["bundle exec bin/rails db:create", File.join(atom_path, "test/dummy")],
+    steps = [["bundle install --quiet", atom_path], ["RAILS_ENV=test bundle exec bin/rails db:create", File.join(atom_path, "test/dummy")],
              ["bundle exec rake test", atom_path]]
     output = steps.map do |command, dir|
       output, status = Bundler.with_unbundled_env { Open3.capture2e(env, command, chdir: dir) }

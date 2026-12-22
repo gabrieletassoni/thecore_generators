@@ -122,8 +122,9 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   `docs/agents/app-template.md`).
 
 Local runs in the devcontainer: the end-to-end `thecore:atom` tests run the generated ATOM's
-`bin/rails db:create`, which with the devcontainer's `DATABASE_URL` creates only the development
-database; run them as `env -u DATABASE_URL bundle exec rake test` (CI sets no `DATABASE_URL`). Their
+`RAILS_ENV=test bin/rails db:create`, the command its next steps print (#55), which creates the test
+database also under the devcontainer's `DATABASE_URL` (a plain `db:create` with a URL creates only the
+development one). Their
 child `bundle exec` processes run outside this gem's bundle path (`Bundler.with_unbundled_env`), so
 this gem's bundle must also be installed where they look (`env -u BUNDLE_APP_CONFIG bundle install`
 once).

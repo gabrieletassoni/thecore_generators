@@ -698,7 +698,7 @@ module Thecore
             Once published (bump lib/#{file_name}/version.rb and push to release/3; the CI publishes it), switch to the published gem:
               4. Replace that line with gem "#{file_name}", "~> <major.minor>"#{published_gem_location}
               5. bundle update #{file_name} --conservative, then commit Gemfile.lock together with the submodule pointer
-            Its own tests run from its directory, on its own test database, as the ATOM CI line runs them: cd #{atom_path} && bundle install && (cd test/dummy && bin/rails db:create) && bundle exec rake test
+            Its own tests run from its directory, on its own test database, as the ATOM CI line runs them: cd #{atom_path} && bundle install && (cd test/dummy && RAILS_ENV=test bin/rails db:create) && bundle exec rake test
             Its CI is the ATOM CI line #{ATOM_CI_LINE}: ask the maintainer to add it to the Nightly watcher's watched list (thecore docs/GUIDE.md section 4.2.3).
             From then on every change follows the same loop: edit and test in vendor/submodules/#{file_name}, bump the version, push to release/3, wait for the gem server, bundle update #{file_name} --conservative, commit Gemfile.lock + the submodule pointer.
           MSG

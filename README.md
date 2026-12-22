@@ -303,7 +303,7 @@ with `--non-interactive`) for the same five fields `createATOM.js` always had, t
 - `git init`s the new ATOM directory on `release/3` with one initial commit, then **logs** (never runs) the
   exact follow-up commands to create a remote and `git submodule add -b release/3` it into the
   host app, the "Changing an ATOM" workflow, the test sequence the line runs (`bundle install &&
-  (cd test/dummy && bin/rails db:create) && bundle exec rake test`) and the Nightly watcher
+  (cd test/dummy && RAILS_ENV=test bin/rails db:create) && bundle exec rake test`) and the Nightly watcher
   registration — worded generically, no GitHub/GitLab assumption.
 - Adds `gem "<name>", path: "vendor/submodules/<name>"` to the host app's own `Gemfile` (via
   Thor's own `gem` action) — skipped, with a warning, if the Gemfile already declares a gem with

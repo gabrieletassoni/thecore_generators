@@ -590,7 +590,8 @@ then it runs `git init -q -b release/3`, `git add -A` and
 `git -c user.name=A\ \\1\ \"B\" -c user.email=a@b commit -q -m "Initial commit"` in the ATOM: one
 commit by `A \1 "B <a@b>` on `release/3`, no remote, and a yellow `next_steps` status with the
 remote, `git submodule add -b release/3`, path-gem, publish and test instructions (the published
-gem line inside the private `source` block when `--gem-host` is set). A failed commit prints a red
+gem line inside the private `source` block when `--gem-host` is set; the test database is created with
+`RAILS_ENV=test bin/rails db:create`, which works also under the devcontainer's `DATABASE_URL`, #55). A failed commit prints a red
 `warning` instead; `git init`/`add` failures abort.
 
 **GEN-052 Host Gemfile entry.** Given a host Gemfile without the gem, then
@@ -719,6 +720,7 @@ scripts that `thecore` `samples/devcontainer/` copies. Probed with `rails new my
 | GEN-068 | host contract | confirmed | `test/templates/app_template_test.rb` |
 | GEN-069 | other | confirmed | `test/templates/app_template_test.rb` |
 | GEN-070 | host contract | confirmed | `test/templates/app_template_test.rb` |
+| GEN-071 | host contract | confirmed | `test/templates/app_template_test.rb` |
 
 **GEN-062 Gemfile stack.** Given `rails new myapp … -m <template>`, then the Gemfile ends with
 `gem "devise"`, `gem "cancancan"`, `gem "rails_admin"`, `gem "sassc-rails"`,
@@ -793,6 +795,12 @@ first failure: `bundle install`, `devise:install --orm=active_record`, a comment
 then `rails_admin:install app --asset=sprockets`, `active_storage:install`, `action_text:install`,
 `bundle install`, `action_mailbox:install`, `erd:install`, `thecore_backend_commons:install`,
 `thecore_background_jobs:install` (the opt-in S3 test, `THECORE_REAL_INSTALL=1`, runs it).
+
+**GEN-071 Workers from the environment.** Given a new app, then its `config/puma.rb` has no `workers`
+line and its comment says that the backend's entrypoint sets `WEB_CONCURRENCY` from the container's
+limits and Puma reads it by itself (thecore_devcontainer ADR 0011,
+[#56](https://github.com/gabrieletassoni/thecore_generators/issues/56)). Existing host apps change
+nothing.
 
 ## Optional integrations
 

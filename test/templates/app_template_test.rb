@@ -369,7 +369,11 @@ class AppTemplateTest < ActiveSupport::TestCase
     # proxy terminates SSL.
     assert_match(/^\s*# config\.force_ssl = true$/, production)
     assert_match(/^\s*# config\.assume_ssl = true$/, production)
-    refute_match(/plugin :solid_queue/, File.read(File.join(app_path, "config/puma.rb")))
+    puma = File.read(File.join(app_path, "config/puma.rb"))
+    refute_match(/plugin :solid_queue/, puma)
+    # GEN-071 (#56, thecore_devcontainer ADR 0011): the environment decides the workers, never the file.
+    refute_match(/^\s*workers\b/, puma)
+    assert_match(/^# .*entrypoint sets WEB_CONCURRENCY/, puma)
 
     database = YAML.safe_load(ERB.new(File.read(File.join(app_path, "config/database.yml"))).result, aliases: true)
     assert_equal "#{File.basename(app_path)}_production", database.dig("production", "database"),
@@ -398,10 +402,15 @@ class AppTemplateTest < ActiveSupport::TestCase
       )
       assert status.success?, "reference `rails new` failed:\n#{stdout}\n#{stderr}"
 
-      %w[config/database.yml config/puma.rb .dockerignore].each do |file|
+      %w[config/database.yml .dockerignore].each do |file|
         assert_equal File.read(File.join(reference, file)), File.read(File.join(app_path, file)),
           "expected #{file} to be what `rails new --skip-solid --skip-kamal --skip-thruster` writes"
       end
+      # GEN-071: the only difference is the paragraph on where the workers come from.
+      without_workers_note = ->(text) { text.sub(/^#\n# In a Thecore image .*?ADR 0011\)\.\n/m, "") }
+      assert_equal File.read(File.join(reference, "config/puma.rb")),
+        without_workers_note.call(File.read(File.join(app_path, "config/puma.rb"))),
+        "expected config/puma.rb to differ from the skip switches' only in the workers note"
       ssl_on = ->(text) { text.sub(/^  # config\.assume_ssl = true$/, "  config.assume_ssl = true")
         .sub(/^  # config\.force_ssl = true$/, "  config.force_ssl = true") }
       assert_equal File.read(File.join(reference, "config/environments/production.rb")),

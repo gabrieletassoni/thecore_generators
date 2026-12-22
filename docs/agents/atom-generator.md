@@ -293,8 +293,8 @@ directly and call the one method under test (`collect_dependencies` with `ask` a
 resolved `Gemfile.lock`) assert the files, then `assert_generated_atom_passes_line_test` runs what
 the line's lint and test jobs run: `bundle exec rubocop` on the line's base (this gem's bundle
 pins `rubocop 1.93.0` / `rubocop-rails 2.38.0`, the line's versions; the base is downloaded from
-`raw.githubusercontent.com`), then in the ATOM's own bundle `bundle install`, `bin/rails
-db:create` in `test/dummy` and `bundle exec rake test`, requiring runs with no failure and no
+`raw.githubusercontent.com`), then in the ATOM's own bundle `bundle install`, `RAILS_ENV=test
+bin/rails db:create` in `test/dummy` (what the next steps print, #55) and `bundle exec rake test`, requiring runs with no failure and no
 skip, and the JUnit report with `JUNIT_REPORT_DIR`. Ruby files are compared with
 `assert_ruby_file`, which turns single quotes into double ones: rubocop's autocorrect decides the
 quoting. So they need network and the same PostgreSQL as this gem's dummy app (`db`, or whatever
