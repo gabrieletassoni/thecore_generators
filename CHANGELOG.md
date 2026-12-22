@@ -1,3 +1,12 @@
+## 3.22.0
+
+- **Puma workers**: a new app's `config/puma.rb` says that in a Thecore image the backend's entrypoint
+  sets `WEB_CONCURRENCY` from the container's limits, and keeps no `workers` line, so the environment
+  always decides (GEN-071, #56, thecore_devcontainer ADR 0011). Existing host apps change nothing.
+- **ATOM next steps**: `thecore:atom` prints `(cd test/dummy && RAILS_ENV=test bin/rails db:create)`,
+  which creates the ATOM's test database also under the devcontainer's `DATABASE_URL`; the plain
+  `db:create` made only the development one, so `rake test` failed with `NoDatabaseError` (#55).
+
 ## 3.21.0
 
 Phase B of the ATOM test standard (thecore#43): every Behaviour inventory entry (GEN-001..GEN-070)

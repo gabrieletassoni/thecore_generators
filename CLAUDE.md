@@ -79,7 +79,7 @@ Europe/Rome, `schedule:`) and at release, the line runs:
 - **licences**: the licence gate on the SBOM, **blocking** (`licence-gate: blocking`).
 
 When `thecore` `samples/` changed, tag it first and pin the tag in the App template
-(`THECORE_SAMPLES_REF`, `docs/agents/app-template.md`). Release: bump `lib/thecore_generators/version.rb` (currently `3.21.0`) and `CHANGELOG.md`, and push
+(`THECORE_SAMPLES_REF`, `docs/agents/app-template.md`). Release: bump `lib/thecore_generators/version.rb` (currently `3.22.0`) and `CHANGELOG.md`, and push
 to `release/3`. The line's publish job runs only on `release/3`, only when every job above is green
 and only for a version with no tag yet: it verifies the SBOM, pushes the gem to RubyGems.org
 (skipping a version already there), tags it and creates the GitHub release with the SBOM, its
