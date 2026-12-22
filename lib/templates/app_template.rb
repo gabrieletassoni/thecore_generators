@@ -237,6 +237,19 @@ if File.exist?(File.join(destination_root, "config/database.yml"))
   end
 end
 gsub_file "config/puma.rb", /^# Run the Solid Queue supervisor inside of Puma.*\nplugin :solid_queue.*\n\n?/, "" if File.exist?(File.join(destination_root, "config/puma.rb"))
+# The number of workers is never written here: in a Thecore image the backend's entrypoint sets
+# WEB_CONCURRENCY from the container's memory and CPU limits, and Puma reads it by itself
+# (thecore_devcontainer ADR 0011, #56).
+if File.exist?(File.join(destination_root, "config/puma.rb"))
+  insert_into_file "config/puma.rb", after: /^# for each available processor\.\n/ do
+    <<~RUBY
+      #
+      # In a Thecore image the backend's entrypoint sets WEB_CONCURRENCY from the
+      # container's memory and CPU limits: leave `workers` out of this file, so the
+      # environment always decides (thecore_devcontainer ADR 0011).
+    RUBY
+  end
+end
 gsub_file ".dockerignore", /^# Ignore Kamal files\.\n(?:\/.*\n)+\n?/, "" if File.exist?(File.join(destination_root, ".dockerignore"))
 remove_file "bin/thrust"
 

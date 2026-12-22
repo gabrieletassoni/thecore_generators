@@ -110,9 +110,12 @@ the Solid lines of `production.rb` and `cable.yml`), which run after the templat
 What the skeleton already wrote is brought to the switches' shape: the five gems and their
 comments out of the Gemfile, the production `database.yml` from `primary`/`cache`/`queue`/`cable`
 to one database, the Solid Queue Puma plugin, `bin/thrust` and the Kamal lines of
-`.dockerignore`. Rails 7.2's `rails new` writes none of it, so every step is a no-op there. The
+`.dockerignore`. Rails 7.2's `rails new` writes none of it, so every step is a no-op there. After
+Rails' paragraph on `WEB_CONCURRENCY`, `puma.rb` gets one saying that in a Thecore image the backend's
+entrypoint sets it from the container's limits, so the file keeps no `workers` line (GEN-071, #56,
+thecore_devcontainer ADR 0011). The
 template tests check the files (`assert_thecore3_runtime_practices`) and compare `database.yml`,
-`puma.rb`, `.dockerignore` and `production.rb` (SSL lines aside) byte for byte with
+`puma.rb` (that paragraph aside), `.dockerignore` and `production.rb` (SSL lines aside) byte for byte with
 a reference `rails new --skip-solid --skip-kamal --skip-thruster` of the same name
 (`assert_same_as_rails_skip_switches`, Rails 8 only); S1 checks the files on the real samples;
 S3 also checks the lock (solid_queue and solid_cable in it; no Solid Cache, Kamal, Thruster,
