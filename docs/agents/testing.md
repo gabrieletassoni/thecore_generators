@@ -59,7 +59,7 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   built directly, one method called), two end-to-end generations (no `--with` on RubyGems, and
   `--with=thecore_backend_commons` with a private `--gem-host`) that assert the files and then run
   the generated ATOM the way the ATOM CI line's lint and test jobs do (rubocop on the line's base,
-  `bundle install`, `bin/rails db:create` in `test/dummy`, `bundle exec rake test`), a
+  `bundle install`, `RAILS_ENV=test bin/rails db:create` in `test/dummy`, `bundle exec rake test`), a
   Gemfile-collision case (an existing `gem "tcp_debugger", ...` line in the host Gemfile is never
   duplicated — also a full run), S2 on `thecore`'s real samples (defined only when
   `THECORE_REAL_SAMPLES_DIR` names a `samples/` folder: the ATOM's `CLAUDE.md` describes the ATOM

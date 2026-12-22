@@ -35,7 +35,7 @@ class AppTemplateTest < ActiveSupport::TestCase
   # included) to test that checkout's samples through this template.
   REAL_SAMPLES_ENV = "THECORE_REAL_SAMPLES_DIR"
 
-  test "GEN-062, GEN-063, GEN-064, GEN-065, GEN-066, GEN-067 rails new -m writes the Thecore app from the samples" do
+  test "GEN-062, GEN-063, GEN-064, GEN-065, GEN-066, GEN-067, GEN-071 rails new -m writes the Thecore app from the samples" do
     Dir.mktmpdir do |dir|
       app_path = File.join(dir, "sample_app")
 
