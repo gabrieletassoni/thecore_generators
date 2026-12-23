@@ -371,7 +371,8 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
       File.write("#{dir}/config/initializers/concern_post.rb", concern)
       out, status = Open3.capture2e({ "RAILS_ENV" => "development" }, "ruby", "#{dir}/probe.rb")
       assert status.success?, out
-      JSON.parse(out.lines.last)
+      # Not the last line: under CI's coverage SimpleCov prints its own summary at exit.
+      JSON.parse(out.lines.grep(/\A\{/).last || flunk(out))
     end
   end
 end
