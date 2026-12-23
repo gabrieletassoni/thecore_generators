@@ -4,11 +4,13 @@ require "generators/thecore/model/model_generator"
 require "support/redirected_db_migrate_path"
 require "fileutils"
 require "minitest/mock"
+require "open3"
+require "tmpdir"
 
 # Association wiring (ADR 0003 in the thecore repo, Behaviour inventory GEN-015..GEN-023):
 # `references`/`belongs_to` columns of the migration being generated get their inverse
 # (`has_many`/`has_one`) written into a generator-owned concern of the target model, registered in
-# `config.to_prepare`.
+# the `model_concerns` initializer of the app's class or the ATOM's engine (GEN-022, GEN-023).
 #
 # Generator instances are built directly (not `run_generator`), since both
 # Thecore::Generators::MigrationGenerator and ModelGenerator (which creates its migration through a
@@ -23,6 +25,26 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
   setup { write_model("post") }
 
   AFTER_INITIALIZE = "config/initializers/after_initialize.rb".freeze
+  APPLICATION = "config/application.rb".freeze
+
+  # The host app's class, as `rails new` writes it.
+  setup do
+    write_file(APPLICATION, <<~RUBY)
+      require_relative "boot"
+
+      module Backend
+        class Application < Rails::Application
+          config.load_defaults 8.1
+        end
+      end
+    RUBY
+  end
+
+  def write_file(path, content)
+    full_path = File.join(destination_root, path)
+    FileUtils.mkdir_p(File.dirname(full_path))
+    File.write(full_path, content)
+  end
 
   def write_model(name, root = destination_root)
     path = File.join(root, "app", "models", "#{name}.rb")
@@ -68,12 +90,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     "config/initializers/concern_#{target}.rb"
   end
 
-  # The body of the file's `config.to_prepare do ... end` block.
-  def to_prepare_block(content)
-    content[/^( *)config\.to_prepare do\n(.*?)^\1end\n/m, 2] or flunk("no config.to_prepare block in:\n#{content}")
-  end
-
-  test "GEN-015 the inverse side is written into a generator-owned concern, registered in to_prepare" do
+  test "GEN-015 the inverse side is written into a generator-owned concern, registered in the app's class" do
     generate_migration("AddPostRefToComments", "post:references")
 
     assert_file concern_path("post") do |content|
@@ -82,14 +99,23 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
       assert_match(/Do not hand-edit the generated section/, content)
       assert_match(/^module ConcernPost\n  extend ActiveSupport::Concern\n\n  included do\n    has_many :comments\n  end\nend\n\z/, content)
     end
-    assert_file AFTER_INITIALIZE do |content|
+    assert_no_file AFTER_INITIALIZE
+    assert_file APPLICATION do |content|
       assert_equal <<~RUBY, content
-        Rails.application.configure do
-            config.after_initialize do
+        require_relative "boot"
+
+        module Backend
+          class Application < Rails::Application
+            config.load_defaults 8.1
+
+            # Concerns on models, at boot and after every development code reload (thecore ADR 0020).
+            # Keep it the last initializer: the ones declared after it would wait for it too.
+            initializer "main_app.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+              app.config.to_prepare do
+                Post.include ConcernPost
+              end
             end
-            config.to_prepare do
-                Post.send(:include, ConcernPost)
-            end
+          end
         end
       RUBY
     end
@@ -104,8 +130,8 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
       assert_match(/  included do\n    has_many :likes\n    has_many :comments\n  end/, content)
     end
     assert_equal 1, Dir.glob(File.join(destination_root, "config/initializers/concern_*.rb")).size
-    assert_file AFTER_INITIALIZE do |content|
-      assert_equal 1, content.scan("Post.send(:include, ConcernPost)").size
+    assert_file APPLICATION do |content|
+      assert_equal 1, content.scan("Post.include ConcernPost").size
     end
     assert_match(%r{skip\s+config/initializers/concern_post\.rb already has `has_many :comments`}, output)
   end
@@ -203,6 +229,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     atom_b = File.join(destination_root, "vendor", "submodules", "atom_b")
     FileUtils.mkdir_p(atom_a)
     FileUtils.touch(File.join(atom_a, "atom_a.gemspec"))
+    write_file("vendor/submodules/atom_a/lib/atom_a/engine.rb", "module AtomA\n  class Engine < ::Rails::Engine\n  end\nend\n")
     FileUtils.mkdir_p(atom_b)
     FileUtils.touch(File.join(atom_b, "atom_b.gemspec"))
     FileUtils.rm(File.join(destination_root, "app", "models", "post.rb"))
@@ -213,7 +240,8 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     output = Dir.chdir(atom_a) { invoke!(gen) }
 
     assert_file File.join(atom_a, "config/initializers/concern_post.rb"), /has_many :comments/
-    assert_file File.join(atom_a, AFTER_INITIALIZE), /Post\.send\(:include, ConcernPost\)/
+    assert_file File.join(atom_a, "lib/atom_a/engine.rb"),
+                /initializer "atom_a\.model_concerns".*\n.*to_prepare do\n +Post\.include ConcernPost\n/
     assert_no_file File.join(atom_b, "config/initializers/concern_post.rb")
     assert_no_file File.join(atom_b, AFTER_INITIALIZE)
     assert_match(/dependency\s+Cross-boundary reference: Post lives in atom_b, but the generated concern was written into atom_a/, output)
@@ -231,63 +259,119 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     refute_match(/Cross-boundary/, output)
   end
 
-  test "GEN-022 new registrations run in config.to_prepare, at boot and after every reload" do
+  test "GEN-022 the registration survives a code reload and leaves the target's defaults alone" do
     generate_migration("AddPostRefToComments", "post:references")
 
-    assert_file AFTER_INITIALIZE do |content|
-      assert_equal "        Post.send(:include, ConcernPost)\n", to_prepare_block(content)
-      after_initialize_block = content[/config\.after_initialize do\n(.*?)^ *end\n/m, 1]
-      assert_equal "", after_initialize_block
-    end
+    result = boot_and_reload(File.read(File.join(destination_root, APPLICATION)),
+                             File.read(File.join(destination_root, concern_path("post"))))
+
+    assert_equal({ "defaults" => %w[default_modules model_concerns], "boot" => true, "rebuilt" => true, "reloaded" => true },
+                 result)
   end
 
-  test "GEN-022 a registration already in after_initialize keeps working and is not repeated" do
-    FileUtils.mkdir_p(File.join(destination_root, "config", "initializers"))
-    File.write(File.join(destination_root, AFTER_INITIALIZE), <<~RUBY)
-      Rails.application.configure do
-          config.after_initialize do
-              Post.send(:include, ConcernPost)
-          end
-      end
-    RUBY
-    before = File.read(File.join(destination_root, AFTER_INITIALIZE))
+  test "GEN-022 a registration already in after_initialize.rb is not repeated" do
+    before = "Rails.application.configure do\n  config.after_initialize do\n    Post.send(:include, ConcernPost)\n  end\nend\n"
+    write_file(AFTER_INITIALIZE, before)
+    application = File.read(File.join(destination_root, APPLICATION))
 
     generate_migration("AddPostRefToComments", "post:references")
 
     assert_equal before, File.read(File.join(destination_root, AFTER_INITIALIZE))
+    assert_equal application, File.read(File.join(destination_root, APPLICATION))
   end
 
-  test "GEN-023 the to_prepare block is added to an after_initialize.rb written by the other generators, at its indentation" do
-    FileUtils.mkdir_p(File.join(destination_root, "config", "initializers"))
-    # The ATOM generator's file: two-space indentation, a comment inside the block.
-    File.write(File.join(destination_root, AFTER_INITIALIZE), <<~RUBY)
-      Rails.application.configure do
-        config.after_initialize do
-          # require "root_actions/tcp_debug"
+  test "GEN-023 a second target joins the initializer, a hand-written one included" do
+    write_file(APPLICATION, <<~RUBY)
+      class Application < ::Rails::Application
+        initializer 'shop.model_concerns', after: 'thecore_backend_commons.default_modules' do |app|
+          # Order matters.
+          app.config.to_prepare do
+            User.include ShopUser
+          end
         end
       end
     RUBY
+    write_model("tag")
+
+    generate_migration("AddPostRefToComments", "post:references")
+    generate_migration("AddTagRefToComments", "tag:references")
+
+    assert_file APPLICATION do |content|
+      assert_equal 1, content.scan("to_prepare do").size
+      assert_match(/to_prepare do\n      Tag\.include ConcernTag\n      Post\.include ConcernPost\n      User\.include ShopUser\n/, content)
+    end
+  end
+
+  test "GEN-023 an ATOM's registration goes into its engine" do
+    write_file("lib/acme/engine.rb", "module Acme\n  class Engine < ::Rails::Engine\n    isolate_namespace Acme\n  end\nend\n")
+    FileUtils.rm(File.join(destination_root, APPLICATION))
 
     generate_migration("AddPostRefToComments", "post:references")
 
-    assert_file AFTER_INITIALIZE do |content|
-      assert_equal <<~RUBY, content
-        Rails.application.configure do
-          config.after_initialize do
-            # require "root_actions/tcp_debug"
-          end
-          config.to_prepare do
-            Post.send(:include, ConcernPost)
-          end
-        end
-      RUBY
+    assert_file "lib/acme/engine.rb" do |content|
+      assert_match(/    isolate_namespace Acme\n\n    # Concerns.*\n.*\n    initializer "association_wiring\.model_concerns", after:/, content)
+      assert_match(/^        Post\.include ConcernPost$/, content)
+      assert Prism.parse(content).success?
     end
+  end
 
-    write_model("tag")
-    generate_migration("AddTagRefToComments", "tag:references")
-    assert_file AFTER_INITIALIZE do |content|
-      assert_equal 1, content.scan("config.to_prepare do").size
-      assert_equal "    Tag.send(:include, ConcernTag)\n    Post.send(:include, ConcernPost)\n", to_prepare_block(content)
+  test "GEN-023 the initializer is recognised however it is written" do
+    ["initializer('shop.model_concerns', after: 'x') do |app|\n    app.config.to_prepare do\n      User.include A\n    end\n  end",
+     "initializer 'shop.model_concerns',\n              after: 'x' do |app|\n    app.config.to_prepare {\n      User.include A\n    }\n  end"].each do |initializer|
+      write_file(APPLICATION, "class Application < Rails::Application\n  #{initializer}\nend\n")
+      FileUtils.rm_f(File.join(destination_root, concern_path("post")))
+
+      generate_migration("AddPostRefToComments", "post:references")
+
+      assert_file APPLICATION, /to_prepare (do|\{)\n      Post\.include ConcernPost\n      User\.include A\n/
+    end
+  end
+
+  test "GEN-023 a class or a block on one line is left to a person, with the reason" do
+    { "class Application < Rails::Application; end\n" => "config/application.rb: the class is on one line",
+      "class Application < Rails::Application\n  initializer 'a.model_concerns' do |app|\n    app.config.to_prepare { User.include A }\n  end\nend\n" =>
+        "has no to_prepare block on several lines" }.each do |source, reason|
+      write_file(APPLICATION, source)
+
+      output = generate_migration("AddPostRefToComments", "post:references")
+
+      assert_file(APPLICATION) { |content| assert_equal source, content }
+      assert_includes output, reason
+      assert_includes output, "`Post.include ConcernPost`"
+    end
+  end
+
+  test "GEN-022 a registration with parentheses is not repeated" do
+    source = "class Application < Rails::Application\n  initializer 'a.model_concerns' do |app|\n    app.config.to_prepare do\n      Post.include(ConcernPost)\n    end\n  end\nend\n"
+    write_file(APPLICATION, source)
+
+    generate_migration("AddPostRefToComments", "post:references")
+
+    assert_file(APPLICATION) { |content| assert_equal source, content }
+  end
+
+  test "GEN-023 with no class to register in, the line to add by hand is printed" do
+    write_file(APPLICATION, "# empty\n")
+
+    output = generate_migration("AddPostRefToComments", "post:references")
+
+    assert_match(/skip +no Rails::Application or Rails::Engine class: add `Post\.include ConcernPost`/, output)
+    assert_file concern_path("post")
+  end
+
+  private
+
+  # Boots the generated application class in a scratch app, then reloads the code
+  # (test/fixtures/reload_probe).
+  def boot_and_reload(application, concern)
+    Dir.mktmpdir do |dir|
+      FileUtils.cp_r("#{__dir__}/../../fixtures/reload_probe/.", dir)
+      FileUtils.mkdir_p("#{dir}/config/initializers")
+      File.write("#{dir}/config/application.rb", application.sub('require_relative "boot"', ""))
+      File.write("#{dir}/config/initializers/concern_post.rb", concern)
+      out, status = Open3.capture2e({ "RAILS_ENV" => "development" }, "ruby", "#{dir}/probe.rb")
+      assert status.success?, out
+      JSON.parse(out.lines.last)
     end
   end
 end

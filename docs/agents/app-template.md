@@ -250,7 +250,7 @@ against `Thor::Actions#apply`'s own `instance_eval(contents, path)`). The base l
 resolved fresh on every call from `ENV["THECORE_SAMPLES_SOURCE"]` (a trailing `/` dropped,
 thecore_generators#46), defaulting to `THECORE_SAMPLES_DEFAULT_SOURCE`,
 `https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples` — a
-`thecore` tag pinned at the top of the template (`samples-2026-12-13`), never the moving `master`
+`thecore` tag pinned at the top of the template (`samples-2026-12-23`), never the moving `master`
 (thecore_generators#46): the devcontainer scripts run on the developer's machine, so what new apps
 fetch changes only with a template release. An `http(s)` value is
 fetched over the network via Thor's `get`; anything else is treated as a local directory and read

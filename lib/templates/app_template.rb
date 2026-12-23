@@ -17,7 +17,7 @@
 # CI files and CLAUDE.md come from thecore's samples/ at a tag pinned here, never from its moving
 # `master`: a template release is the review point of what new apps fetch. When samples/ changes,
 # tag thecore (`samples-<date>`) and bump this pin in the same thecore_generators release.
-THECORE_SAMPLES_REF = "samples-2026-12-13"
+THECORE_SAMPLES_REF = "samples-2026-12-23"
 THECORE_SAMPLES_DEFAULT_SOURCE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples".freeze
 
 # --- Installer-chain choice, before anything is written (thecore_generators#47) ------------

@@ -31,7 +31,7 @@ module Thecore
     #     this gem's README.
     #   - `Endpoints::ModelName` is deliberately NOT generated (ADR 0001: it's
     #     never `include`d by default; add it by hand, following the
-    #     after_initialize + class_eval pattern, only when a real custom
+    #     to_prepare + class_eval pattern, only when a real custom
     #     action is needed).
     #   - Test file generation is never suppressed (no `--skip-test-framework`
     #     equivalent) — `hook_for :test_framework` runs exactly as it does for

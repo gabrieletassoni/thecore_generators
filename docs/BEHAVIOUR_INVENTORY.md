@@ -1,6 +1,6 @@
 # Behaviour inventory: thecore_generators
 
-- **ATOM**: thecore_generators, release line 3 (3.21.0)
+- **ATOM**: thecore_generators, release line 3 (3.23.0)
 - **Last full audit**: 2026-12-13 (every seam confirmed by the maintainer)
 - **Seams**: [Model and migration hook](#model-and-migration-hook) · [Association wiring](#association-wiring) · [Action generators](#action-generators) · [ATOM generator](#atom-generator) · [check_practices](#check_practices) · [App template](#app-template)
 
@@ -22,7 +22,7 @@ hook](#model-and-migration-hook) (the rake hook is named in [check_practices](#c
 `companion_files.rb` and `action_companion.rb` are internal to [Action
 generators](#action-generators); `sample_fetcher.rb` is internal to [ATOM
 generator](#atom-generator); `lib/tasks/thecore_generators_tasks.rake` and
-`lib/thecore_generators/check_practices.rb` are [check_practices](#check_practices);
+`lib/thecore_generators/check_practices.rb` and `reloadable_extensions.rb` are [check_practices](#check_practices);
 `lib/templates/app_template.rb` is [App template](#app-template). The gem has no `app/`, no
 routes, no jobs and nothing that runs in production.
 
@@ -196,8 +196,8 @@ created without any warning, exit 0. The three action generators declare `--non-
 included by both the model and the migration generator and called after `create_migration_file`:
 for each `references`/`belongs_to` attribute it writes the inverse association into
 `config/initializers/concern_<target>.rb` (module `Concern<Target>`) of the invoking app or ATOM and
-registers `<Target>.send(:include, Concern<Target>)` in the `config.to_prepare` block of
-`config/initializers/after_initialize.rb` (since 3.21.0, #36; ADR 0003 as amended). Polymorphic
+registers `<Target>.include Concern<Target>` in the `<name>.model_concerns` initializer of the app's
+class or the ATOM's engine (since 3.23.0; thecore ADR 0020). Polymorphic
 references and targets found nowhere are not wired (#35).
 Its `--non-interactive` option and the TTY check decide whether it asks the cardinality. Callers:
 the extension's `addModel.js`/`addMigration.js` (always `--non-interactive`); no host or ATOM
@@ -220,16 +220,16 @@ calls the module directly. Probed by `bin/rails g` in a scratch host (non-intera
 `app/models/foo.rb`, when `bin/rails g model Bar foo:references` (non-interactive), then it creates
 `config/initializers/concern_foo.rb`: the seven-line `HEADER_COMMENT` ("This file is maintained by
 thecore_generators … Do not hand-edit the generated section …"), then `module ConcernFoo` /
-`extend ActiveSupport::Concern` / `included do` / `has_many :bars` / `end`; it creates
-`config/initializers/after_initialize.rb` as `Rails.application.configure do` /
-`    config.after_initialize do` / `    end` / `    config.to_prepare do` /
-`        Foo.send(:include, ConcernFoo)` / `    end` / `end`. Fixed in 3.21.0 (#36): before it, the
-registration went into `config.after_initialize`.
+`extend ActiveSupport::Concern` / `included do` / `has_many :bars` / `end`; at the end of the class in
+`config/application.rb` it adds `initializer "main_app.model_concerns", after:
+"thecore_backend_commons.default_modules" do |app|` with an `app.config.to_prepare do` block holding
+`Foo.include ConcernFoo`, and a comment that says why. `after_initialize.rb` is not touched. Changed in
+3.23.0 (private ticket 7868): before it, the registration went into `after_initialize.rb`.
 
 **GEN-016 Later references add lines, never duplicates.** Given that concern, when
 `bin/rails g model Baz foo:references`, then `    has_many :bazs` is inserted right after
-`included do` (newest first, above `has_many :bars`) and `after_initialize.rb` keeps a single
-`Foo.send(:include, ConcernFoo)`; re-running a generator whose line is already there prints
+`included do` (newest first, above `has_many :bars`) and `config/application.rb` keeps a single
+`Foo.include ConcernFoo`; re-running a generator whose line is already there prints
 `skip  config/initializers/concern_foo.rb already has \`has_many :bars\`` and writes nothing.
 
 **GEN-017 The owning name comes from the table.** Given the same app, when
@@ -270,22 +270,19 @@ Fixed in 3.21.0 (#35): before it, a target found nowhere was wired with no statu
 then it returns the app root when `app/models/foo.rb` exists there, else the first valid ATOM
 (alphabetically) whose `app/models/foo.rb` exists, else `nil`.
 
-**GEN-022 Registration at boot and after every reload.** Given a wired reference, then
-`Foo.send(:include, ConcernFoo)` sits in the `config.to_prepare do` block of `after_initialize.rb`
-(the `config.after_initialize` block stays empty), so the concern is included at boot and again
-into the fresh `Foo` of every development code reload; a registration already anywhere in the file
-(an `after_initialize` line written before 3.21.0) is left as it is and not repeated. Fixed in
-3.21.0 (#36): before it, the registration ran once in `config.after_initialize`, and `has_many :bars`
-disappeared after a code reload until the server restarted.
+**GEN-022 Registration at boot and after every reload.** Given a wired reference, then the concern is
+included at boot, after thecore_backend_commons' default modules, and again into the fresh `Foo` of
+every development code reload; a registration already in `after_initialize.rb` (written by an older
+release) is left as it is and not repeated, although GEN-072 reports the ones in
+`config.after_initialize`. Changed in 3.23.0 (private ticket 7868): from `config/initializers` the target loaded
+before every gem's default modules were registered.
 
-**GEN-023 The two after_initialize writers compose.** Given `after_initialize.rb` created by an
-action generator (four-space skeleton) or the ATOM generator (two-space indentation, a comment
-inside the block), when a reference is wired, then a `config.to_prepare do` / `end` block is added
-before the file's last `end`, at the indentation of the file's `config.` lines, and the registration
-is inserted at the top of it, indented twice that (`  config.to_prepare do` /
-`    Post.send(:include, ConcernPost)` in the ATOM's file); a second target reuses the block.
-Fixed in 3.21.0 (#36): before it, the registration was inserted after `config.after_initialize do`
-with eight spaces whatever the file's indentation.
+**GEN-023 Where the registration goes.** Given a `*.model_concerns` initializer with a `to_prepare`
+block, however it is written, then the registration is the block's first line, and a second target
+reuses it. Given an ATOM, then the class is the one in `lib/**/engine.rb` and the initializer is
+`<atom>.model_concerns`. Given no `Rails::Application` or `Rails::Engine` class, or a class or a block
+written on one line, then the concern is still written and a `skip` status line gives the reason and
+the line to add by hand.
 
 ## Action generators
 
@@ -612,8 +609,8 @@ half-made ATOM behind.
 `rails thecore:check_practices -- [--json] [--atom=NAME] [--fix]`
 (`lib/tasks/thecore_generators_tasks.rake`, loaded by the Railtie's `rake_tasks`, task depends on
 `:environment`) over `Thecore::CheckPractices` (`lib/thecore_generators/check_practices.rb`:
-`run`, `Runner`, `Violation`, `Reporter`, `GenericFixTarget`; ADR 0001/0004). Three checks per
-root (Scaffold Files, Models, Actions); `--fix` runs each fixable violation's lambda, which goes
+`run`, `Runner`, `Violation`, `Reporter`, `GenericFixTarget`; ADR 0001/0004). Four checks per
+root (Scaffold Files, Models, Reloadable classes, Actions); `--fix` runs each fixable violation's lambda, which goes
 through the action generators' own templates and `CompanionFiles` helpers, then re-scans. Callers:
 the extension's `checkPractices.js` (`--json`, `--atom`, `--fix`, `execAllowNonZero`); no host
 CI or rake task runs it. Probed in-process in a scratch app and read-only on MyApp ACME and the
@@ -629,13 +626,15 @@ ten host clones (`Thecore::CheckPractices.run(app_root:)`, no `--fix`).
 | GEN-059 | data integrity | confirmed | `test/tasks/check_practices_actions_test.rb` |
 | GEN-060 | other | confirmed | `test/tasks/check_practices_checks_test.rb` |
 | GEN-061 | host contract | confirmed | `test/tasks/check_practices_checks_test.rb` |
+| GEN-072 | host contract | confirmed | `test/tasks/check_practices_reloadable_test.rb` |
+| GEN-073 | host contract | confirmed | `test/tasks/check_practices_reloadable_test.rb` |
 
 **GEN-054 Task contract.** Given violations, when `rails thecore:check_practices`, then it prints
 them grouped by file (`<file>:` then `  [ERROR] <message>` / `  [WARNING] <message>`, files sorted)
 and exits 1 when at least one is an error, 0 when all are warnings; with none it prints
 `✅ No violations found.` and exits 0. `-- --json` prints
 `{"violations":[{"file":…,"line":0,"message":…,"severity":"error"|"warning","fixable":…,"code":…}]}`
-(`line` is always 0). Flags must follow `--`; an unknown flag raises `OptionParser::InvalidOption`
+(`line` is 0 except for GEN-072). Flags must follow `--`; an unknown flag raises `OptionParser::InvalidOption`
 (read only). Fixed in 3.21.0 (#45): before it, warnings alone exited 1.
 
 **GEN-055 Scope.** Given no `--atom`, then the host root and every valid ATOM under
@@ -697,6 +696,25 @@ missing `assets.rb` in a root with actions. Fixed in 3.21.0 (#44): before it, My
 violations, myfleet-default 73, mystore-default 87, most from ATOMs without actions
 (model_driven_api in every host) and hand-written companions.
 
+**GEN-072 Reloadable classes.** Given a Ruby file under a root's `app/`, `config/` or `lib/` (not a
+generator's `templates/`) with a block passed to `config.after_initialize` or to
+`on_load(:after_initialize)`, then each call in it that extends a class is a non-fixable error with its
+line, `extension_in_after_initialize`: `User.include runs in after_initialize, once: the class loses it
+at the first development code reload. Move it to to_prepare`. Such calls are `include`, `class_eval`,
+`module_eval` and their `_exec` forms on anything; `prepend`, `extend`, `instance_eval`,
+`define_method` and `define_singleton_method` when the receiver or an argument is a constant; the same
+through `send`; and a reopened `class`. `ThecoreSettings::Setting`, never reloaded, is exempt with what
+its own block does; `require` lines, other boot work and a model's own `after_initialize` callback are
+not extensions. A file that can't be parsed is an `unreadable_ruby_file` error. An extension hidden in
+a method the block calls, in a proc passed as `&block` or in a file it requires is not seen (thecore
+ADR 0020, private ticket 7868).
+
+**GEN-073 The reloadable check alone.** Given a repo that doesn't bundle this gem, when
+`ruby lib/thecore_generators/reloadable_extensions.rb DIR`, with neither Rails nor a bundle, then it
+prints `<file>:<line>: <message>` and exits 1, or `No class extended from after_initialize.` and 0; a
+missing directory or a file that mentions `after_initialize` and can't be parsed exits 2. The ATOM CI
+line runs it so.
+
 ## App template
 
 `lib/templates/app_template.rb`, applied by `rails new … -m <URL or path>` (ADR 0005/0007,
@@ -752,7 +770,7 @@ explanatory text.
 **GEN-065 Samples from a pinned thecore tag.** Given `THECORE_SAMPLES_SOURCE` unset or blank, then
 it fetches, with `force: true`, from
 `https://raw.githubusercontent.com/gabrieletassoni/thecore/<THECORE_SAMPLES_REF>/samples/`, the tag
-pinned in the template (`samples-2026-12-13`, which exists in gabrieletassoni/thecore):
+pinned in the template (`samples-2026-12-23`, which exists in gabrieletassoni/thecore):
 `.devcontainer/` `devcontainer.json`, `docker-compose.yml`, `Dockerfile`, `create-db-user.sql`,
 `link-host-home.sh`, `check-plugins.sh`, `heal-stale-containers.sh`, `github-accounts.sh`,
 `docker-socket-gid.sh`, `.gitignore`, `ldap-users.ldif` (the five `.sh` set to `0755`), then
