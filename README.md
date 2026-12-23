@@ -68,7 +68,7 @@ Unreleased entries in `CHANGELOG.md` for the samples the next release needs.
   See "Adding a concern by hand" below for the (more common) case of realizing
   customization is needed *after* the model already exists.
 - **No `Endpoints::ModelName` by default** (per ADR 0001) — add one by hand, following the
-  `after_initialize` + `class_eval` pattern, only when a real custom action is needed.
+  `to_prepare` + `class_eval` pattern, only when a real custom action is needed.
 - **Test file generation is never suppressed** — a real Minitest file is generated, same
   as Rails' own `active_record:model` default.
 - **`rails generate active_record:model`/`active_record:migration` still work directly**
@@ -136,8 +136,8 @@ Rails' own generators only ever wire the owning (`belongs_to`) side of a `refere
 `add_reference` column — the inverse `has_many`/`has_one` side has always been a manual
 follow-up. `rails generate model`/`migration` now write that missing inverse side
 automatically into the *target* model's own canonical concern
-(`config/initializers/concern_<target_model>.rb`, included from the `config.to_prepare` block of
-`config/initializers/after_initialize.rb`, so it survives development code reloads):
+(`config/initializers/concern_<target_model>.rb`, included from the `model_concerns`
+initializer of `config/application.rb` or of the ATOM's engine, so it survives development code reloads):
 
 ```bash
 rails generate migration AddPostRefToComments post:references
@@ -341,8 +341,8 @@ member action (one record) or a root action (global, no model scope at all).
 ### `rails thecore:check_practices`
 
 A Ruby port of `thecore_code_extension`'s `checkPractices.js` — audits **Scaffold Files**
-(thecore_generators#13), **Models** (thecore_generators#13), and **Actions**
-(thecore_generators#14, `--fix` included).
+(thecore_generators#13), **Models** (thecore_generators#13), **Reloadable classes** (thecore ADR 0020)
+and **Actions** (thecore_generators#14, `--fix` included).
 
 ```bash
 rails thecore:check_practices                       # host app + every ATOM under vendor/submodules/
@@ -367,6 +367,9 @@ Flags combine freely, e.g. `rails thecore:check_practices -- --atom=my_atom --fi
   file present but missing one of its required markers (`extend ActiveSupport::Concern` plus
   `cattr_accessor :json_attrs` for `Api::`, `rails_admin do` for `RailsAdmin::`). Not fixable —
   regenerating over an existing, hand-edited concern could clobber real customization.
+- **Reloadable classes** — a class extended (`include`, `prepend`, `class_eval` and the like) in a
+  `config.after_initialize` block is an error: the block runs once, so a development code reload
+  loses the change. Move it to `to_prepare`. Not fixable. The ATOM CI line runs this check alone.
 - **Actions** — scans `root_actions`, `member_actions`, and `collection_actions` (in `lib/` for
   an ATOM, `config/` for the host app), with the same rules for all three. Reports
   missing/broken action-file markers (`RailsAdmin::Config::Actions.add_action`, `http_methods`
@@ -462,7 +465,7 @@ for the full design and why the two stay separate).
   remote's host, GitHub or GitLab Issues; triage labels; domain docs). The fetch
   location is one overridable point,
   `ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to the raw GitHub URL for `thecore`'s `samples/`
-  at the tag the template pins (`THECORE_SAMPLES_REF`, `samples-2026-12-13`; never the moving
+  at the tag the template pins (`THECORE_SAMPLES_REF`, `samples-2026-12-23`; never the moving
   `master`).
 - **Test-database rule** — the generated `test/test_helper.rb` replaces whatever database
   `DATABASE_URL` names with `<app>_test` before the app boots. The devcontainer's `DATABASE_URL`

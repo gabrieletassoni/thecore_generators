@@ -7,12 +7,14 @@ require "generators/thecore/locale_files"
 require "generators/thecore/root_action/root_action_generator"
 require "generators/thecore/member_action/member_action_generator"
 require "generators/thecore/collection_action/collection_action_generator"
+require "thecore_generators/reloadable_extensions"
 
 module Thecore
   # `rails thecore:check_practices` — a Ruby port of thecore_code_extension's
   # checkPractices.js: the Scaffold Files check and the Model concern check
   # (thecore_generators#13), plus the Actions check and `--fix`
-  # (thecore_generators#14, per ADR 0004 in the thecore repo).
+  # (thecore_generators#14, per ADR 0004 in the thecore repo) and the reloadable
+  # classes check (ADR 0020 there).
   #
   # Unlike checkPractices.js, which only ever ran the Scaffold Files check in
   # ATOM context, Runner applies every check uniformly to every context root
@@ -113,9 +115,10 @@ module Thecore
         context_roots.flat_map do |root|
           base_dir = root == @app_root ? "config" : "lib"
           actions = action_files(root, base_dir)
-          next model_violations(root) if actions.empty?
+          always = model_violations(root) + reloadable_violations(root)
+          next always if actions.empty?
 
-          scaffold_file_violations(root) + model_violations(root) +
+          scaffold_file_violations(root) + always +
             actions.flat_map { |kind, name| check_action(root, base_dir, kind, name) } +
             unreadable_locale_violations(root)
         end
@@ -162,6 +165,20 @@ module Thecore
           file: path, line: 0, message: "#{label} is missing the `#{marker}` marker",
           severity: :error, fixable: false, code: "missing_#{code_prefix}_marker"
         )]
+      end
+
+      # Classes extended from after_initialize (thecore ADR 0020): see ReloadableExtensions, which
+      # the ATOM CI line also runs alone. A file that can't be parsed is never passed unread.
+      def reloadable_violations(root)
+        unreadable = []
+        offences = Thecore::ReloadableExtensions.scan(root) do |file, reason|
+          unreadable << reloadable_violation(file, 0, reason, "unreadable_ruby_file")
+        end
+        unreadable + offences.map { |o| reloadable_violation(o.file, o.line, o.message, "extension_in_after_initialize") }
+      end
+
+      def reloadable_violation(file, line, message, code)
+        Violation.new(file: file, line: line, message: message, severity: :error, fixable: false, code: code)
       end
 
       def model_violations(root)

@@ -1,3 +1,18 @@
+## 3.23.0
+
+- **check_practices**: a class extended from `config.after_initialize` (`include`, `prepend`, `extend`,
+  `class_eval`, also through `send`) is an error, `extension_in_after_initialize`, with its line: the
+  block runs once, so the class loses the extension at the first development code reload.
+  `ThecoreSettings::Setting`, never reloaded, is exempt (GEN-072, thecore ADR 0020). The check also
+  runs alone with plain `ruby`, for the ATOM CI line (GEN-073).
+- **Association wiring**: the inverse side is registered in a `<name>.model_concerns` initializer of
+  `config/application.rb`, or of the ATOM's engine, after `thecore_backend_commons.default_modules`,
+  instead of a `to_prepare` block of `config/initializers/after_initialize.rb`: from there the target
+  loaded before every gem's default modules were registered, which could change its `json_attrs`.
+  Registrations already in `after_initialize.rb` are not moved nor repeated (GEN-022, GEN-023).
+- **App template**: samples from the `thecore` tag `samples-2026-12-23`, whose `CLAUDE.md` files teach
+  the same rule.
+
 ## 3.22.0
 
 - **Puma workers**: a new app's `config/puma.rb` says that in a Thecore image the backend's entrypoint

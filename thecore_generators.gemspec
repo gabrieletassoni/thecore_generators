@@ -33,4 +33,7 @@ Gem::Specification.new do |spec|
   # railties (Rails::Railtie, Rails::Generators), but every ATOM declares the full framework: host
   # apps already bundle it, and the Dummy app boots it from this gemspec alone.
   spec.add_dependency "rails", ">= 8.1", "< 8.2"
+
+  # Reads Ruby sources (check_practices, association wiring); a default gem since Ruby 3.3.
+  spec.add_dependency "prism", ">= 0.19"
 end

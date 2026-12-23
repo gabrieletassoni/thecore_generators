@@ -1,5 +1,6 @@
 require "generators/thecore/workspace_context"
 require "generators/thecore/tty_detection"
+require "generators/thecore/model_concerns_initializer"
 
 module Thecore
   module Generators
@@ -12,8 +13,8 @@ module Thecore
     # missing inverse side into the *target* model's canonical per-model
     # concern, following the cross-ATOM extension pattern GUIDE.md §4.5
     # already documents (`config/initializers/concern_<model>.rb` plus a
-    # `TargetModel.send(:include, ...)` registered in
-    # `config/initializers/after_initialize.rb`).
+    # `TargetModel.include ...` registered in the `model_concerns` initializer
+    # of the app's class or the ATOM's engine, ADR 0020).
     #
     # Included by both Thecore::Generators::MigrationGenerator (standalone
     # `rails generate migration ... x:references`) and
@@ -47,19 +48,6 @@ module Thecore
         # a `references` column targeting this model is added elsewhere.
         # Do not hand-edit the generated section: a future generator run may
         # append to it again, and hand edits are not accounted for.
-      RUBY
-
-      # The registrations go into `config.to_prepare` (thecore_generators#36, ADR 0003 as amended):
-      # it runs at boot and again after every development code reload, which gives the reloaded
-      # target model a fresh class without the concern. The `after_initialize` block is kept for
-      # the action generators' require lines.
-      AFTER_INITIALIZE_TEMPLATE = <<~RUBY.freeze
-        Rails.application.configure do
-            config.after_initialize do
-            end
-            config.to_prepare do
-            end
-        end
       RUBY
 
       def self.included(base)
@@ -187,31 +175,51 @@ module Thecore
         insert_into_file(concern_path, "    #{association_line}\n", after: /included do\n/)
       end
 
-      # Registers the concern in `config/initializers/after_initialize.rb`, inside its
-      # `config.to_prepare do` block (added before the file's last `end` when missing, at the
-      # indentation of the file's own `config.` lines). A registration already anywhere in the file,
-      # e.g. in `config.after_initialize` from before thecore_generators#36, is left as it is.
+      # Registers the concern in the `<name>.model_concerns` initializer of the app's class
+      # (`config/application.rb`) or of the ATOM's engine, added at the end of the class when missing
+      # (thecore ADR 0020). Its `to_prepare` block runs at boot and again after every development code
+      # reload, which gives the target a fresh class without the concern, and after
+      # thecore_backend_commons' default modules: from `config/initializers` the target would load
+      # before every gem's defaults are registered, and its `json_attrs` would change. A registration
+      # an older release wrote in `after_initialize.rb` is not repeated.
       def register_concern(target_class_name)
-        path = "config/initializers/after_initialize.rb"
-        full_path = File.join(destination_root, path)
+        concern = concern_module_name_for(target_class_name)
+        path = boot_class_file
+        return if registered?(target_class_name, concern, path)
 
-        create_file(path, AFTER_INITIALIZE_TEMPLATE) unless File.exist?(full_path)
+        registration = "#{target_class_name}.include #{concern}"
+        raise ModelConcernsInitializer::Refused, "no Rails::Application or Rails::Engine class" unless path
 
-        registration_line = "#{target_class_name}.send(:include, #{concern_module_name_for(target_class_name)})"
-        content = File.read(full_path)
-        return if content.include?(registration_line)
+        name = path == "config/application.rb" ? "main_app" : File.basename(destination_root).tr("-", "_")
+        create_file(path, model_concerns_of(path).with(registration, name: name), force: true)
+      rescue ModelConcernsInitializer::Refused => e
+        say_status :skip, "#{"#{path}: " if path}#{e.message}: add `#{registration}` by hand, in `to_prepare` " \
+                          "(thecore ADR 0020)", :yellow
+      end
 
-        indent = content[/^( +)config\./, 1] || "  "
-        unless content.match?(/^ *config\.to_prepare do\n/)
-          insert_into_file(path, "#{indent}config.to_prepare do\n#{indent}end\n", before: /^end\s*\z/)
+      # `config/application.rb` in the host app, `lib/**/engine.rb` in an ATOM; nil when neither
+      # defines the class.
+      def boot_class_file
+        candidates = Dir.glob(["config/application.rb", "lib/**/engine.rb"], base: destination_root)
+        candidates.find { |path| model_concerns_of(path).boot_class? }
+      end
+
+      def model_concerns_of(path)
+        ModelConcernsInitializer.new(File.read(File.join(destination_root, path)))
+      end
+
+      def registered?(target_class_name, concern, path)
+        line = /^\s*#{Regexp.escape(target_class_name)}\.(include[ (]|send\(:include, ) *#{concern}\b/
+        [path, "config/initializers/after_initialize.rb"].compact.any? do |file|
+          full_path = File.join(destination_root, file)
+          File.exist?(full_path) && File.read(full_path).match?(line)
         end
-        insert_into_file(path, "#{indent * 2}#{registration_line}\n", after: /^ *config\.to_prepare do\n/)
       end
 
       # Cross-boundary case (ADR 0003): the concern always lives in the
       # invoking app/ATOM (destination_root), never the target model's own -
       # so when the target model actually lives elsewhere, the generated
-      # `TargetModel.send(:include, ...)` line depends on that model's
+      # `TargetModel.include ...` line depends on that model's
       # constant being loaded, which requires a real gem/path dependency a
       # human has to add. We only log it — never edit a gemspec/Gemfile.
       def log_cross_boundary_dependency(target_class_name, target_root)

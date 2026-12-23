@@ -32,7 +32,7 @@ raises `NameError: uninitialized constant Rails::Generators::Actions` the moment
   in order: Scaffold Files (only in a root with at least one action file: `after_initialize.rb`
   and `assets.rb` hold the actions' require and precompile lines, thecore_generators#44), Models (see ADR 0001/0004 in the concern-elimination section of `docs/agents/model-and-migration-generators.md`; the
   `include` match uses a negative lookahead, not a plain substring check, so `include
-  Api::FooBar` is never mistaken for `include Api::Foo`), then Actions, then the locale files' readability (a root with actions only: one non-fixable
+  Api::FooBar` is never mistaken for `include Api::Foo`), then Reloadable classes (below), then Actions, then the locale files' readability (a root with actions only: one non-fixable
   `unreadable_locale_file` **warning** per `config/locales/*.yml` that isn't plain YAML, aliases or
   dates, thecore_generators#38). Deliberately does
   **not** port `checkPractices.js`'s `hasUnreplacedTokens` (leftover-`{{`) check anywhere: that
@@ -52,6 +52,10 @@ raises `NameError: uninitialized constant Rails::Generators::Actions` the moment
   shipped), so a missing companion is fixable for all three; the other two checks (require
   line, locale entry) already worked identically for all three kinds, since they never needed
   kind-specific template content.
+- **Reloadable classes check** — `Thecore::ReloadableExtensions` (`reloadable_extensions.rb`, thecore
+  ADR 0020): in every root, with or without actions, Prism finds the calls that extend a class inside
+  an `after_initialize` block. Standard library only, because the ATOM CI line runs the file alone
+  with plain `ruby`; it must work with the Prism shipped in Ruby 3.3 (0.19).
 - **`--fix`** (`Thecore::CheckPractices.run(..., fix: true)`) applies every violation whose
   `fixable` is true by calling its `Violation#fix` Proc, then **re-scans and returns whatever
   is left** — mirroring ADR 0004's "exits non-zero whenever violations remain unresolved after

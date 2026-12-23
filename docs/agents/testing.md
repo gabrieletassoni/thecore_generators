@@ -42,6 +42,9 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
 - `test/generators/thecore/action_locale_entries_test.rb` / `action_targets_test.rb` — the action
   generators' locale entries, starter JS and the ATOM `thecore_ui_rails_admin` check.
 - `test/tasks/check_practices_checks_test.rb` — Scaffold Files, Models, unreadable locale files.
+- `test/tasks/check_practices_reloadable_test.rb` — classes extended in `after_initialize`, in the
+  audit and with the file run alone by plain `ruby`. `test/fixtures/reload_probe` is the scratch app
+  that `association_wiring_test.rb` boots and reloads.
 
 - `test/generators/thecore/workspace_context_test.rb` — ATOM detection edge cases.
 - `test/generators/thecore/model_generator_test.rb` / `migration_generator_test.rb` — placement,
@@ -99,7 +102,7 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   same action name being fixed once without tripping Thor's file-collision prompt.
 - `test/generators/thecore/association_wiring_test.rb` — interactive/non-interactive cardinality
   prompt, idempotent re-runs, cross-boundary logging, header-comment presence, polymorphic and
-  missing-target skips, the `config.to_prepare` registration (`app/models/post.rb` is written in
+  missing-target skips, the `model_concerns` registration, booted and reloaded in a scratch app (`app/models/post.rb` is written in
   `setup`: a target found nowhere is not wired). `--flags` go in the options array (Thor drops
   them from the arguments array). Builds generator
   instances directly (`Thecore::Generators::MigrationGenerator.new`/`ModelGenerator.new`) rather
