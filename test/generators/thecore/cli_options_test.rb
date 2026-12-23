@@ -24,14 +24,17 @@ module Thecore
       ].freeze
 
       setup do
-        @root = Dir.mktmpdir('thecore_generators_cli_options')
+        # A host app of a Thecore Workspace: <ws>/apps/host, its ATOMs under <ws>/atoms.
+        @ws = Dir.mktmpdir('thecore_generators_cli_options')
+        @root = File.join(@ws, 'apps', 'host')
+        FileUtils.mkdir_p(@root)
         @original_db_migrate = Rails.application.config.paths['db/migrate'].to_ary.dup
         Rails.application.config.paths['db/migrate'] = File.join(@root, 'db', 'migrate')
       end
 
       teardown do
         Rails.application.config.paths['db/migrate'] = @original_db_migrate
-        FileUtils.rm_rf(@root)
+        FileUtils.rm_rf(@ws)
       end
 
       def quietly_start(klass, args)
@@ -58,16 +61,17 @@ module Thecore
       end
 
       test 'GEN-010 an --atom value with path segments is refused even when it reaches a gemspec, exit 1' do
-        FileUtils.mkdir_p(File.join(@root, 'vendor', 'submodules'))
-        FileUtils.mkdir_p(File.join(@root, 'outside'))
-        FileUtils.touch(File.join(@root, 'outside', 'outside.gemspec'))
+        FileUtils.mkdir_p(File.join(@ws, 'atoms'))
+        FileUtils.mkdir_p(File.join(@ws, 'outside'))
+        FileUtils.touch(File.join(@ws, 'outside', 'outside.gemspec'))
 
-        status, stderr = start_and_capture_exit(Thecore::Generators::ModelGenerator, ['Thing3', '--atom=../../outside'],
+        status, stderr = start_and_capture_exit(Thecore::Generators::ModelGenerator, ['Thing3', '--atom=../outside'],
                                                 destination_root: @root)
 
         assert_equal 1, status
-        assert_includes stderr, "No ATOM named '../../outside' found at #{@root}/vendor/submodules/../../outside"
-        assert_not File.exist?(File.join(@root, 'outside', 'app')), 'nothing may be written outside vendor/submodules'
+        assert_includes stderr, "No ATOM named '../outside' found at #{@ws}/atoms/../outside"
+        assert_not File.exist?(File.join(@ws, 'outside', 'app')),
+                   "nothing may be written outside the Workspace's atoms/"
       end
 
       test 'GEN-010 only plain names resolve: WorkspaceContext and check_practices refuse the others' do
@@ -78,10 +82,9 @@ module Thecore
           assert_raises(Thor::Error, name) { Thecore::CheckPractices.run(app_root: @root, atom_name: name) }
         end
 
-        FileUtils.mkdir_p(File.join(@root, 'vendor', 'submodules', 'thecore-spot-overrides'))
-        FileUtils.touch(File.join(@root, 'vendor', 'submodules', 'thecore-spot-overrides',
-                                  'thecore_spot_overrides.gemspec'))
-        assert_equal File.join(@root, 'vendor', 'submodules', 'thecore-spot-overrides'),
+        FileUtils.mkdir_p(File.join(@ws, 'atoms', 'thecore-spot-overrides'))
+        FileUtils.touch(File.join(@ws, 'atoms', 'thecore-spot-overrides', 'thecore_spot_overrides.gemspec'))
+        assert_equal File.join(@ws, 'atoms', 'thecore-spot-overrides'),
                      Thecore::Generators::WorkspaceContext.atom_dir_for(cwd: nil, app_root: @root,
                                                                         atom_name: 'thecore-spot-overrides')
       end

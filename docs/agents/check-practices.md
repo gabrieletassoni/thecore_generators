@@ -22,9 +22,9 @@ raises `NameError: uninitialized constant Rails::Generators::Actions` the moment
 `rails/generators/base.rb` runs).
 
 - **`Thecore::CheckPractices::Runner`** — `#run` scans one or more context roots: the host app
-  plus every ATOM under `vendor/submodules/` by default (via
+  plus every ATOM of its Thecore Workspace's `atoms/` by default (via
   `Thecore::Generators::WorkspaceContext.all_atom_dirs` — an empty array, so just the host app,
-  on a host app with no `vendor/submodules/` directory at all, or none checked out yet — nothing
+  for an app outside a Workspace or a Workspace with no ATOM checked out yet — nothing
   here requires ATOMs to be present), or a single named one when `atom_name:` is given, resolved
   by delegating straight to `WorkspaceContext.atom_dir_for` (the same call `AtomAware`'s
   `--atom=NAME` makes) rather than re-deriving that resolution/error-message logic here — it
@@ -80,7 +80,7 @@ raises `NameError: uninitialized constant Rails::Generators::Actions` the moment
   is `nil`) as "no override, fall back to cwd-based `WorkspaceContext.atom_dir_for` detection",
   not as "force host-app placement" — so without the explicit `destination_root=` override
   afterward, a host-app fix could be silently misrouted into an unrelated ATOM whenever the
-  check_practices process's own `Dir.pwd` happened to sit inside a `vendor/submodules/<atom>/`
+  check_practices process's own `Dir.pwd` happened to sit inside an `atoms/<atom>/`
   tree at fix time (the same `Dir.pwd`-reset gotcha `WorkspaceContext` documents in `docs/agents/model-and-migration-generators.md` — caught
   during review, thecore_generators#14, and covered by a regression test that `Dir.chdir`s into
   a fixture ATOM before invoking `--fix`). Require-line and locale-entry fixes go through

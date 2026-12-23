@@ -54,25 +54,19 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   placement/ATOM/`--atom=NAME` pattern for `thecore:root_action`/`thecore:member_action`/
   `thecore:collection_action`, plus name validation and the idempotent-rerun/broadened
   locale-file cases specific to `CompanionFiles`.
-- `test/generators/thecore/atom_generator_test.rb` — `thecore:atom`'s own guard checks (missing
-  `vendor/submodules`, an invalid/shell-unsafe name, an already-existing `vendor/submodules/
-  <name>`, missing `--non-interactive` flags, an invalid `--gem-host`, a `--with` name the host's
-  `Gemfile.lock` doesn't resolve or a missing lockfile — none of these reach the real `rails plugin
-  new` subprocess), the dependency prompt and the missing-rubocop fallback (generator instance
-  built directly, one method called), two end-to-end generations (no `--with` on RubyGems, and
-  `--with=thecore_backend_commons` with a private `--gem-host`) that assert the files and then run
-  the generated ATOM the way the ATOM CI line's lint and test jobs do (rubocop on the line's base,
-  `bundle install`, `RAILS_ENV=test bin/rails db:create` in `test/dummy`, `bundle exec rake test`), a
-  Gemfile-collision case (an existing `gem "tcp_debugger", ...` line in the host Gemfile is never
-  duplicated — also a full run), S2 on `thecore`'s real samples (defined only when
-  `THECORE_REAL_SAMPLES_DIR` names a `samples/` folder: the ATOM's `CLAUDE.md` describes the ATOM
-  test standard, and the ATOM passes the line's lint and test), and the `CLAUDE.md` fetch's own
-  failure/abort message. These tests need the network (`bundle install`, the line's rubocop
-  base). The `--with=thecore_backend_commons` run reads the fixture host lockfile
-  (`write_host_lockfile!`, thecore_backend_commons 3.16.0), never this suite's own bundle, which
-  holds no other ATOM. See `AtomGenerator`'s own section in `docs/agents/atom-generator.md`
-  for why its `destination` isn't under this gem's own `tmp/` the way every other generator
-  test's is.
+- `test/generators/thecore/atom_generator_test.rb` — `thecore:atom`'s guards (an invalid or
+  shell-unsafe name, an existing `./<name>`, a Rails app as destination, missing `--non-interactive`
+  flags, an invalid `--forge` or `--gem-host`, a `--with` name the `--lockfile` doesn't resolve or a
+  missing lockfile — none of these reach the real `rails plugin new` subprocess), the prompts,
+  `rubocop_command` and the missing-rubocop fallback (generator instance built directly, one method
+  called), the `thecore-atom` executable run offline in its own process, and two end-to-end
+  generations (GitHub, no `--with`; GitLab, `--with=thecore_backend_commons` and a private
+  `--gem-host`) that assert the files and then run the generated ATOM the way the ATOM CI line's lint
+  and test jobs do. These need the network (the ATOM's `bundle install`, the line's rubocop base).
+  See `docs/agents/atom-generator.md` for why its `destination` isn't under this gem's own `tmp/`.
+- `test/generators/thecore/repo_files_test.rb` — the standard `database.yml` naming rule (rendered
+  in a clean process from Workspace, git and lone folders), forges, the gem shipping every repo file.
+- `test/generators/thecore/workspace_layout_test.rb` — `atoms_dir` and the outside-a-Workspace error.
 - `test/support/check_practices_fixtures.rb` — shared fixture-writing/cleanup/task-invocation
   helpers (`write_fixture`, `register_cleanup_for`, `snapshot_existing_file!`,
   `register_action_fix_cleanup!`, `invoke_task`/`invoke_with_argv`) for both
@@ -120,9 +114,15 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   `Gemfile.atom-ci` (the one with SimpleCov, which the job's `RUBYOPT` starts in every Ruby process).
 - Pin note: `minitest` is pinned to `~> 5.25`, like the other ATOMs' suites (Rails' test runner
   breaks on Minitest 6).
-- Opt-in seams, defined only when their variable is set (the default suite has no skips): S1/S2 (`THECORE_REAL_SAMPLES_DIR`, the real
-  `thecore` samples) and S3 (`THECORE_REAL_INSTALL=1`, the App template's real installer chain,
-  `docs/agents/app-template.md`).
+- Opt-in seam, defined only when its variable is set (the default suite has no skips): S3
+  (`THECORE_REAL_INSTALL=1`, the App template's real installer chain, `docs/agents/app-template.md`).
+- Offline proof: `test/support/offline.rb`, preloaded with `RUBYOPT=-r...` into every `rails new` and
+  `thecore-atom` the tests start, makes every TCP connection of those processes and their children
+  fail (#57: generating fetches nothing).
+- Workspace layout: generator test destinations are `tmp/generator_test/<name>/apps/host`, so their
+  ATOMs (`AtomFixture`) are `tmp/generator_test/<name>/atoms/<atom>`; the check_practices tests run in
+  test/dummy, outside a Workspace, so `WorkspaceAtomsStub` answers `WorkspaceContext.atoms_dir` with
+  `tmp/check_practices_workspace/atoms` for each test.
 
 Local runs in the devcontainer: the end-to-end `thecore:atom` tests run the generated ATOM's
 `RAILS_ENV=test bin/rails db:create`, the command its next steps print (#55), which creates the test

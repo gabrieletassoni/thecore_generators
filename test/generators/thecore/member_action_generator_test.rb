@@ -6,7 +6,7 @@ class Thecore::Generators::MemberActionGeneratorTest < Rails::Generators::TestCa
   include AtomFixture
 
   tests Thecore::Generators::MemberActionGenerator
-  destination File.expand_path("../../../tmp/generator_test/member_action", __dir__)
+  destination File.expand_path("../../../tmp/generator_test/member_action/apps/host", __dir__)
 
   setup :prepare_destination
 

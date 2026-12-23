@@ -63,24 +63,24 @@ class Thecore::CheckPracticesTaskTest < ActiveSupport::TestCase
     assert_equal [0, "error", false], violation.values_at("line", "severity", "fixable")
   end
 
-  test "GEN-055 the host app and every ATOM under vendor/submodules/ are scanned by default" do
+  test "GEN-055 the host app and every ATOM under atoms/ are scanned by default" do
     build_atom_fixture!("sample_atom")
-    with_action!("vendor/submodules/sample_atom")
-    write_fixture("vendor/submodules/sample_atom/config/initializers/assets.rb", "Rails.application.config.assets.precompile += %w( foo.js )\n")
+    with_action!("atoms/sample_atom")
+    write_fixture("atoms/sample_atom/config/initializers/assets.rb", "Rails.application.config.assets.precompile += %w( foo.js )\n")
 
     out = invoke_task
 
-    assert_match(%r{vendor/submodules/sample_atom/config/initializers/after_initialize\.rb:\n\s+\[ERROR\] Missing Scaffold File: after_initialize\.rb}, out)
+    assert_match(%r{atoms/sample_atom/config/initializers/after_initialize\.rb:\n\s+\[ERROR\] Missing Scaffold File: after_initialize\.rb}, out)
   end
 
   test "GEN-055 --atom=NAME scans only that ATOM" do
     build_atom_fixture!("sample_atom")
-    with_action!("vendor/submodules/sample_atom")
+    with_action!("atoms/sample_atom")
     with_action!
 
     out = invoke_task("--atom=sample_atom")
 
-    assert_match(%r{vendor/submodules/sample_atom/config/initializers/after_initialize\.rb}, out)
+    assert_match(%r{atoms/sample_atom/config/initializers/after_initialize\.rb}, out)
     refute_match(%r{^#{Regexp.escape(DUMMY_ROOT.to_s)}/config/}, out)
   end
 
@@ -93,6 +93,6 @@ class Thecore::CheckPracticesTaskTest < ActiveSupport::TestCase
     end
 
     assert_equal 1, status
-    assert_includes out + err, "No ATOM named 'nope' found at #{DUMMY_ROOT}/vendor/submodules/nope (expected a nope.gemspec or nope.gemspec inside it)."
+    assert_includes out + err, "No ATOM named 'nope' found at #{ATOMS_ROOT}/nope (expected a nope.gemspec or nope.gemspec inside it)."
   end
 end
