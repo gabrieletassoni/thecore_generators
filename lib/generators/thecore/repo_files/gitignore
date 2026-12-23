@@ -1,0 +1,13 @@
+# Thecore Workspace (thecore_generators): `thecore-workspace link` writes the alternative Gemfile
+# pair, never committed.
+/Gemfile.workspace
+/Gemfile.workspace.lock
+# rubocop: downloaded cache of the ATOM CI line's base
+.rubocop-https*
+# ATOM CI line, when its scripts run locally: line checkout, SimpleCov Gemfile, reports
+/.atom-ci/
+Gemfile.atom-ci*
+/coverage/
+/sbom/
+/licences/
+/security-reports/

@@ -1,4 +1,5 @@
 # Shared fixture-management helpers for tests that invoke
+require_relative "workspace_atoms_stub"
 # `Rake::Task["thecore:check_practices"]` in-process against fixtures
 # written directly into test/dummy (the only booted Rails app available to
 # this gem's test suite). Used by both check_practices_task_test.rb
@@ -13,9 +14,11 @@
 # fix that rewrites a file test/dummy already ships (config/locales/en.yml,
 # rewritten in place by write_action_locale_entries! rather than created
 # fresh) - snapshotted before the test runs and restored verbatim after.
+# The ATOMs live in a stand-in Workspace (WorkspaceAtomsStub): a fixture path
+# starting with `atoms/` is written there.
 module CheckPracticesFixtures
   def self.included(base)
-    base.const_set(:DUMMY_ROOT, Rails.root) unless base.const_defined?(:DUMMY_ROOT)
+    base.include(WorkspaceAtomsStub) # also sets DUMMY_ROOT
 
     base.setup do
       @created_paths = []
@@ -65,11 +68,11 @@ module CheckPracticesFixtures
   end
 
   def build_atom_fixture!(name)
-    write_fixture("vendor/submodules/#{name}/#{name}.gemspec", "")
+    write_fixture("atoms/#{name}/#{name}.gemspec", "")
   end
 
   def write_fixture(relative_path, content)
-    full_path = File.join(self.class::DUMMY_ROOT, relative_path)
+    full_path = fixture_path(relative_path)
     register_cleanup_for(full_path)
     FileUtils.mkdir_p(File.dirname(full_path))
     File.write(full_path, content)

@@ -1,65 +1,44 @@
 # frozen_string_literal: true
 
-# Thecore 3 Application Template — porting createApp.js's Gemfile/vendor-directory
-# behavior (thecore_generators#17) plus devcontainer/CI/CLAUDE.md assets fetched from
-# thecore's own samples/ (thecore_generators#18). See ADR 0005 in the thecore repo for
-# the full design rationale behind both.
+# Thecore 3 Application Template (thecore_generators#17/#18, content only since #57): the Gemfile
+# stack, the Thecore 3 runtime and the files a new host app has from its first commit (the
+# standard database.yml, the slim CLAUDE.md, the CI of the chosen forge taking every job of the
+# ATOM CI line, the coverage floor, the ignore entries). It writes no devcontainer: the Thecore
+# Workspace owns it (thecore_devcontainer spec 2). Nothing is fetched: everything ships in this gem,
+# so the same gem version always writes the same app.
 #
-# Invoke via:
+# Run from the installed gem (`thecore-workspace add-app --new` does, from the version the dev image
+# pins), never from a URL of a moving branch:
 #
-#   rails new myapp --database=postgresql --asset-pipeline=sprockets \
-#     -m https://raw.githubusercontent.com/gabrieletassoni/thecore_generators/release/3/lib/templates/app_template.rb
-#
-# (or a local path to this file, e.g. while developing thecore_generators itself)
+#   THECORE_APP_TEMPLATE_FORGE=github rails new myapp --database=postgresql \
+#     -m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"
 
-# --- Where the samples come from (thecore_generators#46) ----------------------
-# The devcontainer files (five of them run on the developer's machine by `initializeCommand`), the
-# CI files and CLAUDE.md come from thecore's samples/ at a tag pinned here, never from its moving
-# `master`: a template release is the review point of what new apps fetch. When samples/ changes,
-# tag thecore (`samples-<date>`) and bump this pin in the same thecore_generators release.
-THECORE_SAMPLES_REF = "samples-2026-12-23"
-THECORE_SAMPLES_DEFAULT_SOURCE = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{THECORE_SAMPLES_REF}/samples".freeze
+require File.expand_path("../generators/thecore/app_template_settings", __dir__)
 
-# --- Installer-chain choice, before anything is written (thecore_generators#47) ------------
-# thecore_generators#23: non-interactive mode, triggered ONLY by the explicit env var
-# below -- deliberately NOT auto-detected from tty absence the way `thecore:atom`'s
-# `TtyDetection`-based `effectively_non_interactive?` is (ADR 0006). That precedent
-# works because `AtomGenerator` runs in-process inside its own test, where stubbing
-# `$stdin.tty?`/`$stdout.tty?` (see `association_wiring_test.rb`) is meaningful. This
-# template instead always runs as a genuine separate `rails new` subprocess (its own
-# test seam spawns it via Open3), whose stdin is a pipe -- never a real tty -- even
-# when the test is legitimately simulating interactive use by feeding an answer via
-# `stdin_data`. Auto-triggering on tty absence would misfire on every such simulated-
-# interactive test run; the explicit, deliberate opt-in below avoids that with no loss
-# of real-world safety (an unattended CI run with neither var set still fails loudly
-# below, just one env var short of `thecore:atom`'s own auto-detected equivalent).
-non_interactive = !ENV["THECORE_APP_TEMPLATE_NON_INTERACTIVE"].to_s.strip.empty?
-
-run_setup_now =
-  if non_interactive
-    run_installers_raw = ENV["THECORE_APP_TEMPLATE_RUN_INSTALLERS"]
-    if run_installers_raw.nil? || run_installers_raw.strip.empty?
-      abort(
-        "THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS " \
-        "is not -- set it to \"true\" or \"false\" to say whether the installer chain " \
-        "(devise/rails_admin/active_storage/action_text/action_mailbox/erd/thecore_backend_commons/" \
-        "thecore_background_jobs) should run."
-      )
-    end
-    normalized = run_installers_raw.strip.downcase
-    unless %w[true false].include?(normalized)
-      abort(
-        "THECORE_APP_TEMPLATE_RUN_INSTALLERS must be \"true\" or \"false\", got " \
-        "#{run_installers_raw.inspect}."
-      )
-    end
-    normalized == "true"
-  else
-    yes?(
-      "Run `bundle install` and the standard installer generators (devise, rails_admin, " \
-      "active_storage, action_text, action_mailbox, erd, thecore_backend_commons, thecore_background_jobs) now? (y/n)"
-    )
-  end
+# --- The switches, before anything is written (thecore_generators#23/#47/#57) ---------------------
+# Thecore::Generators::AppTemplateSettings reads them: THECORE_APP_TEMPLATE_NON_INTERACTIVE (explicit
+# only, never guessed from a missing TTY, since `rails new` gives the template a pipe for stdin also
+# when a person answers), THECORE_APP_TEMPLATE_RUN_INSTALLERS (true/false: the installer chain),
+# THECORE_APP_TEMPLATE_FORGE (github/gitlab: the CI file) and THECORE_APP_TEMPLATE_LICENCE (the app's
+# own SPDX licence, default MIT, which its SBOM declares). Non-interactively the first two are
+# required; interactively an unset one is asked. A wrong value aborts before any write.
+settings = Thecore::Generators::AppTemplateSettings
+repo_files = Thecore::Generators::RepoFiles
+begin
+  run_setup_now = settings.run_installers(ENV)
+  forge = settings.forge(ENV)
+  licence = settings.licence(ENV)
+rescue settings::Error => e
+  abort(e.message)
+end
+if run_setup_now.nil?
+  run_setup_now = yes?(
+    "Run `bundle install` and the standard installer generators (devise, rails_admin, " \
+    "active_storage, action_text, action_mailbox, erd, thecore_backend_commons, thecore_background_jobs) now? (y/n)"
+  )
+end
+forge ||= repo_files.forge(ask("Which forge will host this app (its CI is written for it)?",
+                               limited_to: repo_files::FORGES))
 
 # --- Core Gemfile stack ------------------------------------------------------
 # Always added, uncommented — every Thecore host app needs these (see thecore's own
@@ -78,53 +57,57 @@ gem "rails_admin"
 gem "sassc-rails"
 
 # --- Floors and pins ----------------------------------------------------------
-# Each floor is the first release carrying a fix the pilot (mytask-imas) depends on, so
-# a `bundle update --conservative` from an old lock can't stay below it. ADR 0001
-# (thecore repo) only needed model_driven_api >= 3.9.0 / thecore_ui_rails_admin >= 3.8.0
-# (DefaultModuleRegistry); the floors below are higher.
-#   - model_driven_api 3.13.2: JSON with `include:` works on Rails 8.1 (older ones raise
-#     FrozenError there). Since 3.13.1 the generic API no longer instantiates the class named
-#     by the request path (any JWT could run `Tempfile.new` through `GET /api/v2/tempfiles`).
-#   - thecore_ui_rails_admin 3.8.7: RailsAdmin's User create form answered 500 under
-#     Devise 5, which thecore_auth_commons 3.6.3 requires.
-gem "model_driven_api", "~> 3.13", ">= 3.13.2"
-gem "thecore_ui_rails_admin", "~> 3.8", ">= 3.8.7"
+# One way to pin an ATOM (thecore_devcontainer#67, checked by the ATOM CI line's pins job from the
+# first pipeline, thecore#54): `"~> MAJOR.MINOR"`, never a patch-level floor. Each minor is the first
+# one at or above the release carrying a fix new apps depend on, so a `bundle update --conservative`
+# from an old lock can't stay below it (ADR 0001 in thecore only needed model_driven_api 3.9 /
+# thecore_ui_rails_admin 3.8, for DefaultModuleRegistry):
+#   - model_driven_api 3.14 (3.13.2): JSON with `include:` works on Rails 8.1 (older ones raise
+#     FrozenError there); since 3.13.1 the generic API no longer instantiates the class named by the
+#     request path (any JWT could run `Tempfile.new` through `GET /api/v2/tempfiles`).
+#   - thecore_ui_rails_admin 3.9 (3.8.7): RailsAdmin's User create form answered 500 under Devise 5.
+gem "model_driven_api", "~> 3.14"
+gem "thecore_ui_rails_admin", "~> 3.9"
 # All three already arrive as dependencies of the two gems above; listed only for their floors.
-#   - thecore_backend_commons 3.16.0: Action Cable on Solid Cable in the app's own database
-#     (ADR 0017 in thecore, stage 2; its `thecore_backend_commons:install` writes cable.yml, the
-#     solid_cable_messages migration is in the engine). It also carries 3.11.0's Rails 8.1
-#     support (rails-i18n 8), 3.9.1's ActionCable JWT verification and 3.9.0's roo 3 (rubyzip
-#     >= 3.4, CVE-2026-85396).
-#   - thecore_background_jobs 3.3.0: jobs on Solid Queue in the app's own database (ADR 0017,
-#     stage 1; its `thecore_background_jobs:install` writes bin/jobs), every framework job on a
-#     queue the worker polls. No job is retried by default (THECORE_JOB_RETRIES changes it).
-#   - thecore_auth_commons 3.6.3: OAuth login takes the identity only from OmniAuth's
-#     verified data, never from request params (3.6.2: no fixed initial admin password).
+#   - thecore_backend_commons 3.16: Action Cable on Solid Cable in the app's own database (ADR 0017
+#     in thecore, stage 2; its `thecore_backend_commons:install` writes cable.yml). It also carries
+#     Rails 8.1 support (rails-i18n 8), ActionCable JWT verification and roo 3 (rubyzip >= 3.4).
+#   - thecore_background_jobs 3.3: jobs on Solid Queue in the app's own database (ADR 0017, stage 1;
+#     its `thecore_background_jobs:install` writes bin/jobs), every framework job on a queue the worker
+#     polls. No job is retried by default (THECORE_JOB_RETRIES changes it).
+#   - thecore_auth_commons 3.7 (3.6.3): OAuth login takes the identity only from OmniAuth's verified
+#     data, never from request params; no fixed initial admin password.
 gem "thecore_backend_commons", "~> 3.16"
 gem "thecore_background_jobs", "~> 3.3"
-gem "thecore_auth_commons", "~> 3.6", ">= 3.6.3"
+gem "thecore_auth_commons", "~> 3.7"
 # `rails new` already declares rails and puma: their lines are rewritten, since a second
 # `gem` line with a different requirement is a Bundler error.
-#   - rails 8.1.4.1: new apps start on Rails 8.1 (ADR 0033 in mytask-imas, Odoo #6091), the
-#     first release with the 2026-11-04 security fixes. `~> 8.1.4` keeps it below 8.2,
-#     which the 3.x ATOMs don't support.
+#   - rails 8.1.4.1: new apps start on Rails 8.1, the first release with the 2026-11-04 security
+#     fixes. `~> 8.1.4` keeps it below 8.2, which the 3.x ATOMs don't support.
 #   - puma 7.2.1: fixes the PROXY protocol v1 CVE-2026-47736/47737.
 gsub_file "Gemfile", /^gem ["']rails["'].*$/, 'gem "rails", "~> 8.1.4", ">= 8.1.4.1"'
 gsub_file "Gemfile", /^gem ["']puma["'].*$/, 'gem "puma", ">= 7.2.1"'
 gem "rails-erd", group: :development
+# image_processing 2.x: operation names from user input can no longer run code (GHSA-jm85-wxjw-3vv5,
+# GHSA-v99p-m5vm-fqqc, fixed in 2.0.3), which `rails new`'s `~> 1.2` would keep. Since 2.0 the processor
+# is a soft dependency: ruby-vips, Rails' default variant processor, loaded only when a variant is made.
+gsub_file "Gemfile", /^gem ["']image_processing["'].*$/, %(gem "image_processing", "~> 2.3"\ngem "ruby-vips", require: false)
 
-# thecore_generators itself is dev-tooling only (it hooks `rails g model`/`migration`,
-# see ADR 0002 in the thecore repo) — never a runtime dependency, so it goes in the
-# :development group. A single-line `group:` option is equivalent to (and simpler
-# than) createApp.js's manual `group :development do ... end` block insertion.
-gem "thecore_generators", "~> 3.19", group: :development
+# Lint with the ATOM CI line's cops (.rubocop.yml below), at the versions its lint job installs,
+# instead of Rails' omakase style: `bundle exec rubocop` locally is what CI runs.
+gsub_file "Gemfile", /^\s*# Omakase Ruby styling.*\n/, ""
+gsub_file "Gemfile", /^\s*gem ["']rubocop-rails-omakase["'].*\n/, ""
+gem "rubocop", repo_files::RUBOCOP_VERSION, require: false, group: [:development, :test]
+gem "rubocop-rails", repo_files::RUBOCOP_RAILS_VERSION, require: false, group: [:development, :test]
+
+# thecore_generators itself is dev-tooling only (it hooks `rails g model`/`migration`, ADR 0002 in
+# thecore): never a runtime dependency. Pinned at the minor of the version running this template.
+gem "thecore_generators", repo_files.thecore_generators_requirement, group: :development
 
 # --- Optional ecosystem gems, discoverable but off by default ---------------
-# Same "commented but documented" philosophy as the devcontainer's gh/glab CLI
-# mounts (ADR 0005): each of these publishes to RubyGems.org (see thecore's own
-# CLAUDE.md) but isn't needed by every app, so it starts commented out with a
-# one-line description — uncomment only the ones this project actually needs.
-# The ones already in the bundle as dependencies are named, not offered.
+# Each of these publishes to RubyGems.org but isn't needed by every app, so it starts commented out
+# with a one-line description: uncomment only the ones this project actually needs. The ones already
+# in the bundle as dependencies are named, not offered.
 append_to_file "Gemfile", <<~RUBY
 
   # Already in the bundle as dependencies of the gems above, so don't add them:
@@ -138,39 +121,19 @@ append_to_file "Gemfile", <<~RUBY
   # gem "thecore_dataentry_commons", "~> 3.0" # Shared data-entry UI helpers
 RUBY
 
-# --- Developer-convenience placeholder directories --------------------------
-# NOT template content (ADR 0005) — just known, git-trackable locations to clone
-# auxiliary repos into during local development. Created empty; nothing is
-# pre-wired, no submodule declarations, no Gemfile `path:` entries.
-empty_directory "vendor/submodules"
-create_file "vendor/submodules/.keep", <<~TEXT
-  Clone auxiliary Thecore ecosystem repos here during local development (e.g. an
-  ATOM you're developing against this app). Not consumed by any Gemfile entry
-  automatically — add a `path:` gem yourself if you want one of these clones
-  bundled from source instead of from RubyGems.org.
-TEXT
-
-empty_directory "vendor/external"
-create_file "vendor/external/.keep", <<~TEXT
-  Clone read-only reference repos here during local development (framework docs,
-  sibling tooling repos you want open alongside this app). Not consumed by
-  anything automatically.
-TEXT
-
 # --- No root Dockerfile ------------------------------------------------------
 # `rails new` writes a Kamal-style root `Dockerfile` plus the
 # `bin/docker-entrypoint` it runs. The Thecore build script (`app-compile.sh` in
 # thecore_devcontainer) prefers a root `Dockerfile` whenever one exists, so keeping
 # Rails' one would make CI build the app with it instead of the Thecore Dockerfile
-# (`/etc/thecore/docker/Dockerfile`), which is what the pilot (mytask-imas) uses.
+# (`/etc/thecore/docker/Dockerfile`), which every Thecore 3 host app uses.
 # Removed here, not in the extension, so both "Create an App" and a bare
 # `rails new -m` get it. `.dockerignore` is left alone: the Thecore Dockerfile's
 # `ADD .` honours it.
 remove_file "Dockerfile"
 remove_file "bin/docker-entrypoint"
 
-# The files below repeat what `thecore:atom` writes into an ATOM's dummy app (atom_generator.rb):
-# this template runs standalone through `rails new -m <URL>` and can't require this gem's code.
+# The files below repeat what `thecore:atom` writes into an ATOM's dummy app (atom_generator.rb).
 
 # --- Devise's ORM hook, before anything boots the app ------------------------
 # thecore_backend_commons and thecore_auth_commons load `User` while the app boots, and `User`
@@ -186,7 +149,7 @@ RUBY
 
 # --- The app's Ability, before anything boots the app -------------------------
 # thecore_auth_commons references `Ability` while the app boots, so `cancan:ability` (which
-# boots it to run) could never write it. The pilot's (mytask-imas) Ability, written directly:
+# boots it to run) could never write it. The Thecore 3 host apps' Ability, written directly:
 # permissions come from thecore_auth_commons' Role/Permission system, never from rules here.
 create_file "app/models/ability.rb", <<~RUBY, skip: true
   # frozen_string_literal: true
@@ -203,7 +166,7 @@ create_file "app/models/ability.rb", <<~RUBY, skip: true
 RUBY
 
 # --- The Thecore 3 runtime, not Rails 8's defaults (#27, #29) -----------------
-# release/3 apps run like the pilot (mytask-imas, ADR 0017 in thecore): jobs on Solid Queue
+# release/3 apps run the Thecore 3 runtime (ADR 0017 in thecore): jobs on Solid Queue
 # (thecore_background_jobs sets the production adapter) and Action Cable on Solid Cable, both in
 # the app's one production database (a Thecore deploy has one), no Sidekiq and no Redis, built
 # with the Thecore Dockerfile. Solid Queue and Solid Cable come as dependencies of the Thecore
@@ -225,17 +188,10 @@ gsub_file "Gemfile", /^# Use the database-backed adapters for Rails\.cache.*\n/,
 gsub_file "Gemfile", /^# Deploy this application anywhere as a Docker container.*\n/, ""
 gsub_file "Gemfile", /^# Add HTTP asset caching\/compression and X-Sendfile.*\n/, ""
 gsub_file "Gemfile", /^gem ["'](solid_cache|solid_queue|solid_cable|kamal|thruster)["'].*\n\n?/, ""
-if File.exist?(File.join(destination_root, "config/database.yml"))
-  # Rails 8's production section (primary + cache/queue/cable databases, with a comment on
-  # their *_DATABASE_URL variables) becomes the single database `--skip-solid` writes.
-  gsub_file "config/database.yml",
-    /^# Connection URLs for non-primary databases.*?_DATABASE_URL=.*?\n#\n/m, ""
-  gsub_file "config/database.yml",
-    /^production:\n  primary: &primary_production\n(?:    .*\n)+(?:  (?:cache|queue|cable):\n(?:    .*\n)+)+/ do |section|
-    primary = section[/  primary: &primary_production\n((?:    .*\n)+)/, 1]
-    "production:\n" + primary.gsub(/^    /, "  ")
-  end
-end
+# The standard database.yml of the Thecore Workspace (thecore_devcontainer spec 2), replacing Rails' one
+# (whose production section also has the cache/queue/cable databases): development and test named
+# after the app's folder, the server from the PG* variables, production only from DATABASE_URL.
+create_file "config/database.yml", repo_files.database_yml, force: true
 if File.exist?(File.join(destination_root, "config/puma.rb"))
   gsub_file "config/puma.rb", /^# Run the Solid Queue supervisor inside of Puma.*\nplugin :solid_queue.*\n\n?/, ""
   # No `workers` line, ever: the environment decides (thecore_devcontainer ADR 0011, #56).
@@ -293,128 +249,76 @@ create_file "app/channels/application_cable/channel.rb", <<~RUBY, skip: true
   end
 RUBY
 
-# --- Devcontainer / CI / CLAUDE.md assets, from thecore's own samples -------
-# Single source of truth (ADR 0005) — not duplicated inside this gem. The base
-# location is resolved fresh inside `fetch_thecore_sample` on every call, through
-# one overridable point: `ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to the raw
-# GitHub URL of thecore's `samples/` at the tag pinned at the top of this file
-# (THECORE_SAMPLES_REF, thecore_generators#46); a trailing slash is dropped. An
-# unset *or blank* env var falls back to the default (an explicit emptiness
-# check, not `||` alone — `ENV["X"] || default` would treat `THECORE_SAMPLES_SOURCE=""`,
-# a realistic shape for an optional env var in a compose file with no value set,
-# as a real override and try to read a same-named file relative to whatever the
-# current directory happens to be, instead of falling back). An http(s) value is
-# fetched over the network via `get`; anything else is treated as a local
-# directory and read directly — this gem's own offline test points it at a
-# fixture instead.
-#
-# Every write below is unconditional (`force: true`, no interactive prompt).
-# Inside the documented flow, the separate, prior "Setup Devcontainer" step
-# (`thecore_code_extension/commands/setupDevContainer.js`) has already written the
-# eight `.devcontainer/*` files (ten from the extension release after 3.11.0, eleven after 3.12.0);
-# replacing them with the samples is the point, not a
-# conflict to ask about. With a bare `rails new -m` (or an older extension release)
-# some or all of them are new files instead, and `force: true` is harmless there.
-# `.gitlab-ci.yml`/`CLAUDE.md` and the agent docs stay unconditional too, so
-# re-running this template later (`bin/rails app:template`) is a clean overwrite,
-# not a prompt.
-#
-# A fetch failure (a network blip, or `thecore` reorganizing `samples/`) aborts
-# the whole template with a clear, specific message instead of continuing into a silently half-scaffolded app
-# (some `.devcontainer/*` files present, others not, no clear signal pointing
-# back to the real cause) -- the same fail-fast philosophy thecore_generators#17
-# already applies to `bundle_command`/`rails_command` failures in the installer
-# chain below.
-def fetch_thecore_sample(relative_path, destination)
-  # A trailing slash would request `samples//<file>` (thecore_generators#46).
-  source = ENV["THECORE_SAMPLES_SOURCE"].to_s.chomp("/")
-  source = THECORE_SAMPLES_DEFAULT_SOURCE if source.empty?
+# --- The files a new repo has from its first commit (#57) ---------------------------------------
+# Written from this gem (Thecore::Generators::RepoFiles, shared with thecore:atom), never fetched. No
+# .devcontainer/: the Workspace owns the devcontainer (thecore_devcontainer spec 2).
+#   - CLAUDE.md: the slim one, what the app is, its commands and its peculiarities; the working rules
+#     are the Workspace's.
+#   - CI for the chosen forge, taking every job of the ATOM CI line, all blocking; .rubocop.yml and
+#     .rubocop inherit the line's cops.
+#   - .coverage-floor.yml: the floor of the line's host test job (thecore#55), required from the first
+#     pipeline; `version`: the app's version, which the line's SBOM names.
+#   - .gitignore: Rails' own (also with --skip-git), plus the alternative Gemfile pair of
+#     `thecore-workspace link` and the line's local files.
+# The repo's name is its folder's (a Workspace submodule's folder is its repo name), not Rails'
+# underscored app_name.
+repo_name = File.basename(destination_root)
+# The line's cops want a documentation comment on every class Rails writes with a body (rubocop -A,
+# below, fixes everything else), so the first pipeline's lint job is green.
+{
+  "app/controllers/application_controller.rb" => [/^class ApplicationController\b/, "# The base controller of the app.\n"],
+  "app/helpers/application_helper.rb" => [/^module ApplicationHelper\b/, "# Helpers shared by every view.\n"],
+  "app/mailers/application_mailer.rb" => [/^class ApplicationMailer\b/, "# The base mailer of the app.\n"],
+  "app/models/application_record.rb" => [/^class ApplicationRecord\b/, "# The base model of the app.\n"],
+  "config/application.rb" => [/^  class Application\b/, "  # The Rails application.\n"]
+}.each do |file, (declaration, comment)|
+  next unless File.exist?(File.join(destination_root, file))
 
-  if source.start_with?("http://", "https://")
-    get("#{source}/#{relative_path}", destination, force: true)
-  else
-    create_file(destination, File.read(File.join(source, relative_path)), force: true)
-  end
-rescue StandardError => e
-  abort("Failed to fetch #{relative_path} from #{source} (#{e.class}: #{e.message}) " \
-    "-- aborting the app template. Set THECORE_SAMPLES_SOURCE to override the source.")
+  insert_into_file file, comment, before: declaration
 end
 
-# `docker-socket-gid.sh` (initializeCommand, on the host) writes the host's
-# docker.sock gid to `.devcontainer/.env` for docker-compose.yml's `group_add`;
-# `.gitignore` keeps that per-host `.env` out of git, since Rails' own
-# `.gitignore` only covers `/.env*` at the root (ADR 0006 in thecore_devcontainer).
-# `ldap-users.ldif` is the test user of the compose file's `ldap` service, which the
-# system tests below sign in with (thecore_generators#28, ADR 0010 in thecore).
-%w[devcontainer.json docker-compose.yml Dockerfile create-db-user.sql link-host-home.sh check-plugins.sh
-   heal-stale-containers.sh github-accounts.sh docker-socket-gid.sh .gitignore ldap-users.ldif].each do |file|
-  fetch_thecore_sample("devcontainer/#{file}", ".devcontainer/#{file}")
+# Rails' own CI (its GitHub workflow, Dependabot config, bin/ci and config/ci.rb) give way to the line's:
+# one CI, the line's.
+%w[.github/workflows/ci.yml .github/dependabot.yml bin/ci config/ci.rb].each { |file| remove_file file }
+%w[.github/workflows .github].each do |dir|
+  path = File.join(destination_root, dir)
+  remove_dir dir if File.directory?(path) && Dir.empty?(path)
 end
-# `get`/`create_file` only write content, never permissions — the executable bit
-# has to be restored explicitly for the five scripts (`thecore/samples/devcontainer/`
-# stores them executable, but that's lost the moment their bytes cross an HTTP
-# fetch or a plain `File.read`).
-chmod ".devcontainer/link-host-home.sh", 0o755
-chmod ".devcontainer/check-plugins.sh", 0o755
-chmod ".devcontainer/heal-stale-containers.sh", 0o755
-chmod ".devcontainer/github-accounts.sh", 0o755
-chmod ".devcontainer/docker-socket-gid.sh", 0o755
-
-fetch_thecore_sample(".gitlab-ci.yml", ".gitlab-ci.yml")
-# thecore_generators#25 (ADR 0007): fetched unconditionally, alongside .gitlab-ci.yml above --
-# no hosting-profile prompt, same reasoning ADR 0006 already established for thecore:atom's own
-# dual-CI generation (git hosting is a generic, per-developer choice, not something to ask about).
-fetch_thecore_sample(".github/workflows/ci.yml", ".github/workflows/ci.yml")
-# thecore_devcontainer#9: the pilot's security CI. GitHub's scans (brakeman, bundler-audit, nightly
-# too) are a workflow of their own, so the schedule never builds or deploys; the GitLab ones live in
-# .gitlab-ci.yml above. The GitLab security-summary job runs script/security_summary.rb, fetched
-# with its plain-Minitest test (run by `bin/rails test` with the rest).
-fetch_thecore_sample(".github/workflows/security.yml", ".github/workflows/security.yml")
-fetch_thecore_sample("script/security_summary.rb", "script/security_summary.rb")
-fetch_thecore_sample("test/script/security_summary_test.rb", "test/script/security_summary_test.rb")
-# thecore_generators#28 (ADR 0010 in thecore): on-demand system tests against the devcontainer's
-# `selenium` browser (SELENIUM_URL) and `ldap` service, with a smoke test. Rails 8.1 writes no
-# application_system_test_case.rb without `--devcontainer`, so this is a create, not an overwrite;
-# CI runs `bin/rails test`, which skips test/system.
-fetch_thecore_sample("test/application_system_test_case.rb", "test/application_system_test_case.rb")
-fetch_thecore_sample("test/system/sign_in_test.rb", "test/system/sign_in_test.rb")
-fetch_thecore_sample("CLAUDE.md", "CLAUDE.md")
-# thecore_devcontainer#13: the agent docs CLAUDE.md points to (issue tracker picked from the git
-# remote's host, triage labels, domain docs) and an AGENTS.md that only points to CLAUDE.md, so
-# agents other than Claude Code read the same single source.
-fetch_thecore_sample("AGENTS.md", "AGENTS.md")
-%w[issue-tracker.md triage-labels.md domain.md].each do |doc|
-  fetch_thecore_sample("docs/agents/#{doc}", "docs/agents/#{doc}")
-end
-
-# --- Test database rule (the pilot's, mytask-imas test/test_helper.rb) --------
-# The devcontainer sets one global DATABASE_URL pointing at the development
-# database, and a URL wins over database.yml's per-environment names -- so
-# without this, `rails test` would run (and wipe fixtures' tables) against
-# development. Swapping whatever database the URL names for `<app>_test`, before
-# the app boots, gives tests their own database on the same server. The pilot's
-# version is a regex on the path, which mangles a URL naming only the server (the
-# form the CI samples use, so `db:test:prepare` takes database.yml's test name);
-# URI handles both.
+create_file "CLAUDE.md", repo_files.app_claude_md(repo_name, forge, licence), force: true
+create_file "MIT-LICENSE", repo_files.mit_licence("the #{repo_name} authors"), skip: true if licence == "MIT"
+repo_files.app_ci(forge, repo_name, licence).each { |path, content| create_file path, content, force: true }
+create_file ".rubocop.yml", repo_files.rubocop_yml(:app), force: true
+create_file ".rubocop", "--ignore-parent-exclusion\n", force: true
+create_file ".coverage-floor.yml", repo_files.coverage_floor_yml, force: true
+create_file "version", "0.1.0\n", skip: true
+# A new app has no tests of its own, so its first pipeline would measure no coverage: this smoke test
+# boots the app (eager-loaded in CI) and asks its health check, so the floor has something to hold.
 # Skipped when `rails new --skip-test` generated no test helper.
 if File.exist?(File.join(destination_root, "test/test_helper.rb"))
-  insert_into_file "test/test_helper.rb", after: /^ENV\[["']RAILS_ENV["']\] \|\|= ["']test["']\n/ do
-    <<~RUBY
+  create_file "test/integration/health_check_test.rb", <<~RUBY, skip: true
+    # frozen_string_literal: true
 
-      # DATABASE_URL (set by the devcontainer) names the development database and wins
-      # over config/database.yml: replace whatever database it names (or add one, when it
-      # names only the server) with the test one, so running tests never touches
-      # development data.
-      if ENV["DATABASE_URL"]
-        require "uri"
-        test_database_url = URI.parse(ENV["DATABASE_URL"])
-        test_database_url.path = "/#{app_name}_test"
-        ENV["DATABASE_URL"] = test_database_url.to_s
+    require 'test_helper'
+
+    # The app boots, with every Thecore engine, and answers its health check.
+    class HealthCheckTest < ActionDispatch::IntegrationTest
+      test 'the app boots and answers its health check' do
+        get rails_health_check_path
+
+        assert_response :success
       end
-
-    RUBY
-  end
+    end
+  RUBY
 end
+# With --skip-git (the Workspace's tools make the repository themselves) Rails writes no .gitignore: its
+# own one is written anyway, so an app has the same ignore list either way.
+build(:gitignore) unless File.exist?(File.join(destination_root, ".gitignore"))
+# Rails adds the master key to .gitignore only when the file exists as the key is written, never with
+# --skip-git: the key that decrypts the credentials is never committed.
+unless File.read(File.join(destination_root, ".gitignore")).match?(%r{^/config/master\.key$})
+  append_to_file ".gitignore", "\n# Ignore master key for decrypting credentials and more.\n/config/master.key\n"
+end
+append_to_file ".gitignore", "\n#{repo_files.gitignore_block}"
 
 # --- Standard installer chain ------------------------------------------------
 # Needs the gems added above actually bundled and installable, i.e. real network
@@ -424,7 +328,7 @@ end
 # for "run this once the gems this template just added are actually bundled")
 # so it runs after — never before — the gems above are installed.
 # Rails 8's `rails new` only generates Propshaft (`--asset-pipeline=sprockets` is gone), but
-# RailsAdmin 3 and the Thecore UI ATOMs run on Sprockets, as the pilot does: swap the gem and
+# RailsAdmin 3 and the Thecore UI ATOMs run on Sprockets: swap the gem and
 # write the manifest Sprockets requires at boot (the one `rails new` 7.2 generated). The
 # layout's `stylesheet_link_tag :app` is Propshaft's "every stylesheet" name: Sprockets looks
 # for an app.css that doesn't exist, so every page with the layout raised AssetNotFound.
@@ -449,8 +353,21 @@ elsif options[:asset_pipeline].to_s != "sprockets"
 end
 
 after_bundle do
-  next unless run_setup_now
+  run_thecore_installers if run_setup_now
+  # Only once the app is bundled (Rails' own bundle, or the installer chain's).
+  next if options[:skip_bundle] && !run_setup_now
 
+  # The line's SBOM job reads the sha256 of every gem from the committed Gemfile.lock (its CHECKSUMS).
+  abort("bundle lock --add-checksums failed -- aborting the app template") unless bundle_command("lock --add-checksums")
+  # Rails' and the installers' files follow Rails' style, not the line's cops: autocorrected, so the
+  # first pipeline's lint job is green.
+  next if bundle_command("exec rubocop -A --format quiet")
+
+  say_status :lint, "rubocop left offences: fix them before the first push (the ATOM CI line lints every push)", :yellow
+end
+
+# The standard installer chain, after the bundle (see above).
+def run_thecore_installers
   # `bundle_command`/`rails_command` never abort on failure by themselves (verified
   # against railties' own source: `bundle_command` is a bare `system` call with no
   # result check at all; `rails_command` only aborts when `abort_on_failure: true` is
@@ -478,9 +395,13 @@ after_bundle do
   # inserting an active one at all -- more robust than adding one and regex-stripping
   # it back out afterward (a future RailsAdmin release reformatting its generated line
   # would silently break a regex-based removal with no error raised anywhere).
-  route "# mount RailsAdmin::Engine -- already mounted by thecore_ui_rails_admin's own engine routes, see that gem's config/routes.rb"
+  route "# mount RailsAdmin::Engine -- thecore_ui_rails_admin's engine routes already mount it"
   generate "rails_admin:install", "app", "--asset=sprockets"
+  run_rails_and_thecore_installers
+end
 
+# The second half of the installer chain: Rails' own engines, then the Thecore runtime's.
+def run_rails_and_thecore_installers
   rails_command "active_storage:install", abort_on_failure: true
   rails_command "action_text:install", abort_on_failure: true
   # action_text:install (above) may add its own `image_processing` Gemfile dependency

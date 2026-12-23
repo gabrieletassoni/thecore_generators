@@ -23,8 +23,11 @@ Gem::Specification.new do |spec|
   spec.metadata["changelog_uri"] = "https://github.com/gabrieletassoni/thecore_generators/blob/release/3/CHANGELOG.md"
 
   spec.files = Dir.chdir(File.expand_path(__dir__)) do
-    Dir["{app,config,db,lib}/**/*", "MIT-LICENSE", "Rakefile", "README.md"]
+    Dir["{app,config,db,lib}/**/*", "exe/*", "MIT-LICENSE", "Rakefile", "README.md"]
   end
+  # thecore-atom: the ATOM generator outside any Rails app (thecore-workspace add-atom --new).
+  spec.bindir = "exe"
+  spec.executables = ["thecore-atom"]
 
   spec.required_ruby_version = ">= 3.1"
 

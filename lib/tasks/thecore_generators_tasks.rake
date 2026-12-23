@@ -16,7 +16,7 @@ namespace :thecore do
     options = { json: false, atom: nil, fix: false }
     OptionParser.new do |parser|
       parser.on("--json", "Emit structured JSON instead of human-readable text") { options[:json] = true }
-      parser.on("--atom=NAME", "Scope the audit to a single ATOM under vendor/submodules/") { |value| options[:atom] = value }
+      parser.on("--atom=NAME", "Scope the audit to a single ATOM of the Workspace's atoms/") { |value| options[:atom] = value }
       parser.on("--fix", "Apply every fixable violation in one pass, no confirmation") { options[:fix] = true }
     end.parse!(extra_argv)
 

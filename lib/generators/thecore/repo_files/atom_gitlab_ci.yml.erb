@@ -1,0 +1,12 @@
+# Thin caller of the ATOM CI line <%= ATOM_CI_LINE %> (thecore ADR 0011): lint, Dummy app tests on PostgreSQL
+# with the coverage floor of .coverage-floor.yml, gem SBOM, security (brakeman, bundler-audit), practices,
+# pins, Secret Detection and the licence gate, all blocking, on every branch pipeline (push, and the
+# nightly pipeline schedule). A push to <%= RELEASE_BRANCH %> that changes lib/*/version.rb publishes the gem to
+# the target below only when every job is green. CI changes are made on the line, never here.
+include:
+  - remote: <%= ATOM_CI_RAW %>/ci/versions.yml
+  - remote: <%= ATOM_CI_RAW %>/ci/gitlab/atom-ci.yml
+
+variables:
+  ATOM_CI_PUBLISH_TARGET: <%= publish_target(gem_host) %>
+  ATOM_CI_LICENCE_GATE: blocking

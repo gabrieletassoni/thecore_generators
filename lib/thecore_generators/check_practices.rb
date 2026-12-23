@@ -18,7 +18,7 @@ module Thecore
   #
   # Unlike checkPractices.js, which only ever ran the Scaffold Files check in
   # ATOM context, Runner applies every check uniformly to every context root
-  # it scans — the host app root plus every ATOM under vendor/submodules/ by
+  # it scans — the host app root plus every ATOM of its Workspace's atoms/ by
   # default, or a single named ATOM.
   #
   # The Model check is rescoped per ADR 0001's consequence: since
@@ -399,7 +399,7 @@ module Thecore
       # fall back to cwd-based detection"
       # (`Thecore::Generators::WorkspaceContext.atom_dir_for`), not as "force
       # host-app placement". If the check_practices process's own `Dir.pwd`
-      # happens to sit inside a `vendor/submodules/<atom>/` tree at the
+      # happens to sit inside an `atoms/<atom>/` tree of its Workspace at the
       # moment `--fix` runs (e.g. invoked via an explicit `bin/rails` path
       # rather than the `rails` executable's own directory walk-up - see
       # WorkspaceContext's `Dir.pwd`-reset gotcha in docs/agents/model-and-migration-generators.md),

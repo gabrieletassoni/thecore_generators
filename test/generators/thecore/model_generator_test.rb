@@ -8,7 +8,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
   include RedirectedDbMigratePath
 
   tests Thecore::Generators::ModelGenerator
-  destination File.expand_path("../../../tmp/generator_test/model", __dir__)
+  destination File.expand_path("../../../tmp/generator_test/model/apps/host", __dir__)
 
   setup :prepare_destination
 

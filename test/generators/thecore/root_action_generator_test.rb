@@ -6,7 +6,7 @@ class Thecore::Generators::RootActionGeneratorTest < Rails::Generators::TestCase
   include AtomFixture
 
   tests Thecore::Generators::RootActionGenerator
-  destination File.expand_path("../../../tmp/generator_test/root_action", __dir__)
+  destination File.expand_path("../../../tmp/generator_test/root_action/apps/host", __dir__)
 
   setup :prepare_destination
 
