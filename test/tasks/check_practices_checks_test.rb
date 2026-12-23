@@ -30,7 +30,7 @@ module Thecore
 
     test 'GEN-056 a root without actions needs no scaffold file' do
       build_atom_fixture!('sample_atom')
-      write_fixture('vendor/submodules/sample_atom/app/models/plain_fixture.rb',
+      write_fixture('atoms/sample_atom/app/models/plain_fixture.rb',
                     "class PlainFixture < ApplicationRecord\nend\n")
 
       status, out = exit_status
@@ -83,7 +83,7 @@ module Thecore
       # The fleet's shape: model_driven_api-like ATOM (models, no actions, no scaffold files) and a
       # host action whose companions were written by hand.
       build_atom_fixture!('model_only_atom')
-      write_fixture('vendor/submodules/model_only_atom/app/models/token_fixture.rb',
+      write_fixture('atoms/model_only_atom/app/models/token_fixture.rb',
                     "class TokenFixture < ApplicationRecord\nend\n")
       with_valid_scaffold_files!
       with_action!

@@ -1,7 +1,8 @@
 require "rails/generators/named_base"
+require "rails/version"
 require "generators/thecore/exit_on_failure"
 require "generators/thecore/tty_detection"
-require "generators/thecore/sample_fetcher"
+require "generators/thecore/repo_files"
 require "shellwords"
 require "yaml"
 require "set"
@@ -9,39 +10,29 @@ require "bundler"
 
 module Thecore
   module Generators
-    # `rails generate thecore:atom NAME` (thecore_generators#20, per ADR 0006 in the
-    # thecore repo) — a Ruby port of thecore_code_extension's createATOM.js, producing
-    # a complete, working ATOM end-to-end from a terminal: no VS Code, no extension
-    # required.
+    # `thecore:atom NAME` (thecore_generators#20, ADR 0006 in thecore; content only since #57): a complete
+    # ATOM, an engine on the ATOM CI line, in `<destination_root>/<name>`. It writes content only: no git
+    # repository, no forge project, no host Gemfile entry (`thecore-workspace add-atom --new` does those).
     #
-    # Unlike every other generator in this gem, AtomGenerator does NOT include
-    # Thecore::Generators::AtomAware and takes no --atom=NAME option — creating a
-    # *new* ATOM is only ever a host-app-root operation (it makes no sense to run
-    # "from inside" an ATOM that doesn't exist yet). destination_root therefore stays
-    # fixed at the host app root for the whole generator; every path this class writes
-    # is expressed relative to that root via #atom_root ("vendor/submodules/<name>"),
-    # not via AtomAware's destination_root-redirection trick.
-    #
-    # Two Gemfiles are in play here — the host app's own (destination_root/Gemfile)
-    # and the freshly-scaffolded ATOM's own (vendor/submodules/<name>/Gemfile) — which
-    # is why Rails::Generators::Actions#gem (used once, in #add_gem_to_host_gemfile)
-    # can't be reused for the ATOM's own Gemfile: #gem's own implementation always
-    # writes through `in_root { ... }`, and Thor::Actions#in_root is hardcoded to
-    # `@destination_stack.first` (the *original* destination_root), not whatever
-    # #inside might currently have pushed — so it can never be redirected to a nested
-    # path. The ATOM's own Gemfile is instead mutated via plain #append_to_file calls
-    # against an explicit relative path.
+    # It runs outside any Rails app, from the folder that will hold the ATOM: the `thecore-atom`
+    # executable of this gem (exe/thecore-atom) starts it with the current directory as destination
+    # root; `thecore-workspace add-atom --new` runs it in the Workspace's `atoms/` folder. From inside a
+    # Rails app (`bin/rails g thecore:atom`) it refuses, since the ATOM would land inside the app.
     class AtomGenerator < Rails::Generators::NamedBase
       extend Thecore::Generators::ExitOnFailure
 
-      desc "Creates a Thecore ATOM in vendor/submodules/NAME: an engine on the ATOM CI line, its Dummy app on " \
-        "PostgreSQL, CLAUDE.md, a local git repository on release/3 and a path entry in this app's Gemfile. NAME " \
-        "is underscored, as Rails does: my-atom becomes vendor/submodules/my_atom and the gem my_atom."
+      desc "Creates a Thecore ATOM in ./NAME, outside any Rails app (run it with the thecore-atom executable): an " \
+        "engine on the ATOM CI line with the CI of the chosen forge, its Dummy app on PostgreSQL and CLAUDE.md. " \
+        "No git repository and no host Gemfile entry. NAME is underscored, as Rails does: my-atom becomes ./my_atom " \
+        "and the gem my_atom."
 
       class_option :non_interactive, type: :boolean, default: false,
         desc: "Skip all interactive prompts; every required value must be supplied " \
               "via --summary/--description/--author/--email/--url, and the Thecore " \
               "dependencies come only from --with (none when it is left out)"
+      class_option :forge, type: :string, default: nil,
+        desc: "The forge that will host the ATOM, github or gitlab: its CI file is written for it " \
+              "(required with --non-interactive, asked otherwise)"
       class_option :summary, type: :string, default: nil,
         desc: "The ATOM's one-line summary (required with --non-interactive)"
       class_option :description, type: :string, default: nil,
@@ -54,15 +45,18 @@ module Thecore
         desc: "The ATOM's homepage URL (required with --non-interactive)"
       class_option :with, type: :string, default: nil,
         desc: "Thecore ATOMs this ATOM depends on, comma separated (e.g. " \
-              "--with=thecore_backend_commons,thecore_settings). Each one must be resolved by this " \
-              "host app's Gemfile.lock and is declared in the gemspec at ~> X.Y of that version " \
-              "(thecore ADR 0012). Interactively it is a prompt; empty means none"
+              "--with=thecore_backend_commons,thecore_settings). Each one must be resolved by the " \
+              "--lockfile and is declared in the gemspec at ~> X.Y of that version (thecore ADR 0012). " \
+              "Interactively it is a prompt; empty means none"
+      class_option :lockfile, type: :string, default: "Gemfile.lock",
+        desc: "The Gemfile.lock whose versions resolve --with (a host app's, e.g. ../apps/my_app/Gemfile.lock), " \
+              "relative to the current directory"
 
       class_option :gem_host, type: :string, default: "rubygems.org",
         desc: "Where the ATOM's gem is published: rubygems.org (the default, as for the base " \
               "thecore_* gems, MIT) or a private gem server's host name (e.g. gems.example.com, " \
-              "LicenseRef-Bancolini-Proprietary). Sets the gemspec's allowed_push_host and the " \
-              "publish target of both CI callers to match"
+              "first-party proprietary licence). Sets the gemspec's allowed_push_host and the " \
+              "CI caller's publish target to match"
 
       source_root File.expand_path("templates", __dir__)
 
@@ -83,13 +77,12 @@ module Thecore
       # The Rails line of the ATOM CI line atom-ci/v3 (thecore ADR 0012), the only one an ATOM is
       # tested on. The upper bound stays because ATOMs commit no Gemfile.lock.
       RAILS_REQUIREMENTS = [">= 8.1", "< 8.2"].freeze
-      # The ATOM CI line every generated ATOM calls (thecore ADR 0011): only its thin callers and
-      # lint files are written here, never copies of its jobs.
-      ATOM_CI_LINE = "atom-ci/v3"
-      ATOM_CI_RAW = "https://raw.githubusercontent.com/gabrieletassoni/thecore/#{ATOM_CI_LINE}".freeze
+      # The ATOM CI line every generated ATOM calls (thecore ADR 0011): only its thin caller and lint
+      # files are written here, never copies of its jobs.
+      ATOM_CI_LINE = RepoFiles::ATOM_CI_LINE
       DEPENDENCIES_PROMPT = "Thecore ATOMs this ATOM depends on (comma separated, empty for none):"
-      # Licence policy (thecore ADR 0015): base gems on RubyGems are MIT, gems on a private
-      # (Bancolini) gem server are first-party and proprietary.
+      # Licence policy (thecore ADR 0015): base gems on RubyGems are MIT, gems on a private gem server
+      # are first-party and proprietary.
       PROPRIETARY_LICENCE = "LicenseRef-Bancolini-Proprietary"
       GEM_HOST_PATTERN = /\A[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?\z/i
 
@@ -114,30 +107,7 @@ module Thecore
         # ]
       RUBY
 
-      # The MIT licence text of Rails' plugin template (railties' MIT-LICENSE.tt), below its
-      # copyright line.
-      MIT_LICENCE_BODY = <<~TEXT.freeze
-        Permission is hereby granted, free of charge, to any person obtaining
-        a copy of this software and associated documentation files (the
-        "Software"), to deal in the Software without restriction, including
-        without limitation the rights to use, copy, modify, merge, publish,
-        distribute, sublicense, and/or sell copies of the Software, and to
-        permit persons to whom the Software is furnished to do so, subject to
-        the following conditions:
-
-        The above copyright notice and this permission notice shall be
-        included in all copies or substantial portions of the Software.
-
-        THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-        EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-        MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-        NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-        LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-        OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-        WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-      TEXT
-
-      # Same file as the base ATOMs' test/support/junit_report.rb (private ticket 6088 in myapp-acme).
+      # Same file as the base ATOMs' test/support/junit_report.rb.
       JUNIT_REPORT_CONTENT = <<~RUBY
         # JUnit XML report for CI, kept with every published version as its test evidence.
         # Off unless JUNIT_REPORT_DIR is set, so a local run keeps the normal Rails output.
@@ -171,19 +141,12 @@ module Thecore
         task default: :test
       RUBY
 
-      # Gemfile.lock stays untracked (the nightly resolves fresh dependencies); the rest is what
-      # rubocop, the Dummy app and the ATOM CI line's scripts write when run locally.
+      # Gemfile.lock stays untracked (the nightly resolves fresh dependencies), and so do the build and
+      # Dummy app runtime files and secrets; RepoFiles.gitignore_block adds what every Thecore repo
+      # ignores (the Workspace's alternative Gemfile pair, rubocop's and the line's local files).
       GITIGNORE_CONTENT = <<~GITIGNORE
         # ATOMs commit no Gemfile.lock: the ATOM CI line's nightly resolves fresh dependencies.
         Gemfile.lock
-        # rubocop: downloaded cache of the ATOM CI line base
-        .rubocop-https*
-        # ATOM CI line, when its scripts run locally: line checkout, SimpleCov Gemfile, reports
-        /.atom-ci/
-        Gemfile.atom-ci*
-        /sbom/
-        /licences/
-        /coverage/
         # Build and Dummy app runtime files
         /.bundle/
         /pkg/
@@ -280,21 +243,20 @@ module Thecore
           "underscores, or hyphens, starting with a letter (e.g. tcp_debugger)."
       end
 
-      def ensure_submodules_dir_exists!
-        return if File.directory?(File.join(destination_root, "vendor", "submodules"))
+      # An ATOM is its own repo, next to the apps that use it (the Workspace's `atoms/`), never inside
+      # one: from a Rails app's root (`bin/rails g thecore:atom`) it would land in the app.
+      def ensure_not_inside_an_app!
+        return unless File.exist?(File.join(destination_root, "config", "application.rb"))
 
         raise Thor::Error,
-          "vendor/submodules does not exist under #{destination_root} - run `rails generate " \
-          "thecore:atom` from a Thecore host app root that already has it (see the App " \
-          "application template, thecore_generators#17/#18) before creating an ATOM."
+          "#{destination_root} is a Rails app: an ATOM is created outside any app, in the folder that will " \
+          "hold it (the Workspace's atoms/). Run `thecore-atom #{file_name} ...` there, or " \
+          "`thecore-workspace add-atom --new #{file_name}`."
       end
 
-      # `rails plugin new`'s own `-f` (force) suppresses its normal file-collision
-      # prompt, so without this guard a name colliding with an existing ATOM (a real
-      # scenario in this very host app: `vendor/submodules/myapp` already exists)
-      # would silently overwrite that ATOM's working tree with freshly-generated
-      # plugin skeleton files - caught during review, reproduced directly against
-      # this app's own real `myapp` submodule.
+      # `rails plugin new`'s own `-f` (force) suppresses its normal file-collision prompt, so without
+      # this guard a name colliding with an existing ATOM would silently overwrite its working tree with
+      # freshly generated plugin skeleton files.
       def ensure_atom_does_not_already_exist!
         return unless File.exist?(File.join(destination_root, atom_root))
 
@@ -312,9 +274,13 @@ module Thecore
       end
 
       def validate_non_interactive_options!
+        unless options[:forge].nil? || RepoFiles.forge(options[:forge])
+          raise Thor::Error, "--forge=#{options[:forge]} is not a forge - pass #{RepoFiles::FORGES.join(" or ")}."
+        end
         return unless effectively_non_interactive?
 
         missing = REQUIRED_STRING_FIELDS.reject { |key, valid| valid.call(options[key]) }.keys
+        missing << "forge" if options[:forge].nil?
         return if missing.empty?
 
         raise Thor::Error,
@@ -327,6 +293,9 @@ module Thecore
         @author = required_field("author", "the author of the ATOM, i.e. Alchemic IT")
         @email = required_field("email", "the email of the ATOM author")
         @url = required_field("url", "the url of the ATOM")
+        @forge = RepoFiles.forge(options[:forge]) ||
+                 RepoFiles.forge(ask("Which forge will host the ATOM (its CI is written for it)?",
+                   limited_to: RepoFiles::FORGES))
       end
 
       # The Thecore ATOMs this ATOM depends on (thecore ADR 0012): opt-in, from --with (which skips
@@ -348,75 +317,27 @@ module Thecore
           end
       end
 
-      # The ATOM's CLAUDE.md, fetched into memory before anything is written (thecore_generators#41,
-      # GEN-053): a fetch failure aborts with nothing to clean up. Written by #fetch_claude_md.
-      def prefetch_claude_md
-        @claude_md = Thecore::Generators::SampleFetcher.read_thecore_sample(
-          self, "ATOM_CLAUDE.md", label: "the thecore:atom generator before it wrote anything"
-        )
-      end
-
-      # Faithful to createATOM.js's own `rails plugin new "<path>" -fG
-      # --skip-gemfile-entry --skip-hotwire --full` invocation, cwd'd to
-      # vendor/submodules (via #inside, which - unlike file-writing actions below -
-      # genuinely changes the OS process's cwd for #run's sake). `bundle exec` is a
-      # deliberate addition over the JS original (which shells a bare `rails`,
-      # relying entirely on whatever's globally on PATH): it makes gem resolution
-      # explicit rather than incidental, and costs nothing in the real host-app case,
-      # where cwd already sits under that app's own Gemfile either way. `file_name`
-      # is Shellwords-escaped even though #validate_atom_name! already restricts it
-      # to a shell-safe character set - defense in depth, matching the same care
-      # #git_init_and_commit already takes with the free-text @author/@email.
-      #
-      # Two flags go beyond createATOM.js (thecore_devcontainer#15): `--database=postgresql`,
-      # because PostgreSQL is the only database Thecore targets and an ATOM's
-      # Postgres-specific code must be tested on it (the default dummy app is SQLite); and
-      # `--skip-ci`, because Thecore writes its own CI (#create_ci_files) and a second,
-      # SQLite-based GitHub workflow plus dependabot.yml would be a pipeline nobody maintains.
-      #
-      # The path is absolute (thecore_generators#41, GEN-040): in a host app with a standard
-      # bin/rails, railties' exe/rails delegates `rails plugin new` to that bin/rails, which runs
-      # from the host root, so a relative name created the engine at `<host>/<name>`.
+      # `rails plugin new <absolute path> -fG --skip-gemfile-entry --skip-hotwire --full` (createATOM.js's
+      # flags), plus `--database=postgresql` (PostgreSQL is the only database Thecore targets, the
+      # default Dummy app is SQLite), `--skip-ci` (the ATOM CI line is the CI, #create_ci_files) and
+      # `--skip-bundle` (nothing is fetched while generating, #57: the ATOM bundles at its first
+      # `bundle install`). The railties running this generator run it, with the running Ruby, from the
+      # destination root; the path is absolute (#41, GEN-040) and Shellwords-escaped, although
+      # #validate_atom_name! already restricts the name to a shell-safe set.
       def create_rails_engine
-        atom_path = File.join(destination_root, atom_root) # before #inside moves destination_root
-        inside("vendor/submodules") do
-          run("bundle exec rails plugin new #{Shellwords.escape(atom_path)} " \
-                "-fG --skip-gemfile-entry --skip-hotwire --full --database=postgresql --skip-ci",
-            abort_on_failure: true)
+        atom_path = File.join(destination_root, atom_root)
+        rails = Shellwords.join([Gem.ruby, Gem.bin_path("railties", "rails", Rails::VERSION::STRING)])
+        inside(".") do
+          run("#{rails} plugin new #{Shellwords.escape(atom_path)} -fG --skip-gemfile-entry --skip-hotwire --full " \
+              "--database=postgresql --skip-ci --skip-bundle", abort_on_failure: true)
         end
       end
 
-      # The dummy app's database.yml, the pilot ATOM's (myapp) shape: the server comes from
-      # the PG* variables (defaulting to the devcontainer's `db` service), the database names
-      # are the ATOM's own. Rails' postgresql template names them `dummy_*` and sets no host.
+      # The standard database.yml of the Thecore Workspace (thecore_devcontainer spec 2, the same as a
+      # host app's): `<name>_dev`/`<name>_test` after the ATOM's folder, the server from the PG*
+      # variables, DATABASE_URL winning when set. Rails' postgresql template names them `dummy_*`.
       def configure_dummy_database
-        create_file File.join(atom_root, "test/dummy/config/database.yml"), dummy_database_yml, force: true
-      end
-
-      # The test-database rule. The devcontainer exports a global DATABASE_URL pointing at the
-      # host app's development database, and DATABASE_URL wins over database.yml: without
-      # this, the dummy app's schema load (force: :cascade) or db:test:prepare (drop + create)
-      # would wipe the host app's development data. It lives in the dummy's boot.rb, not in
-      # test/test_helper.rb, so every entry point is covered (the test helper, which sets
-      # RAILS_ENV=test before booting, bin/rails db:*, the db:test:prepare subprocess Rails
-      # spawns for a pending schema) - same place as in the pilot's own ATOMs. Same URI rule as
-      # the App template's test helper: a regex on the path would take a server-only URL's host
-      # for the database name.
-      def force_atom_database_under_database_url
-        append_to_file File.join(atom_root, "test/dummy/config/boot.rb"), <<~RUBY
-
-          # PostgreSQL is the only database target. DATABASE_URL overrides database.yml, and the
-          # devcontainer points it at the host app's development database, which this dummy app's
-          # schema load or db:test:prepare would clobber. Keep DATABASE_URL's server/credentials,
-          # but always use this ATOM's own per-environment database (#{file_name}_test for tests),
-          # replacing the one the URL names or adding it when the URL names only the server.
-          if ENV["DATABASE_URL"].to_s.start_with?("postgres")
-            require "uri"
-            atom_database_url = URI.parse(ENV["DATABASE_URL"])
-            atom_database_url.path = "/#{file_name}_\#{ENV.fetch("RAILS_ENV", "development")}"
-            ENV["DATABASE_URL"] = atom_database_url.to_s
-          end
-        RUBY
+        create_file File.join(atom_root, "test/dummy/config/database.yml"), RepoFiles.database_yml, force: true
       end
 
       # The host-app pieces the Thecore engines expect, which a `rails plugin new` dummy lacks,
@@ -483,34 +404,27 @@ module Thecore
           /\n  # Suppress logger output for asset requests\.\n  config\.assets\.quiet = true\n/, ""
       end
 
-      # Only the thin callers of the ATOM CI line (thecore ADR 0011/0012): lint, Dummy app tests,
-      # gem SBOM, security and licence gate at push/PR, release and nightly all live on the line.
-      # The only input is the publish target (--gem-host). The GitHub nightly is the caller's
-      # schedule; the GitLab one is a pipeline schedule the Nightly watcher creates (ADR 0018).
+      # Only the thin caller of the ATOM CI line for the chosen forge (thecore ADR 0011/0012): lint, Dummy
+      # app tests with the coverage floor, SBOM, security, practices, pins and the licence gate, all
+      # blocking, at push/PR, release and nightly. The only input is the publish target (--gem-host). The
+      # GitHub nightly is the caller's schedule; the GitLab one a pipeline schedule. The coverage floor
+      # starts below what the generated ATOM measures, raised by hand, never lowered.
       def create_ci_files
-        create_file File.join(atom_root, ".github/workflows/gempush.yml"), gempush_yml
-        create_file File.join(atom_root, ".gitlab-ci.yml"), gitlab_ci_yml
+        RepoFiles.atom_ci(@forge, file_name, gem_host).each do |path, content|
+          create_file File.join(atom_root, path), content
+        end
+        create_file File.join(atom_root, ".coverage-floor.yml"), RepoFiles.coverage_floor_yml
       end
 
-      # The line's rubocop base, inherited by URL; `--ignore-parent-exclusion` keeps the base's
-      # Exclude list working inside a host app's vendor/submodules; rubocop's download of the base
-      # and the files the line's scripts write locally stay out of git, and so does Gemfile.lock
-      # (the nightly resolves fresh dependencies). No brakeman or bundler-audit ignore file: one is
-      # added only when a finding is accepted rather than fixed.
+      # The line's rubocop base, inherited by URL; `--ignore-parent-exclusion` keeps the base's Exclude
+      # list working when the ATOM sits inside another repo's tree; rubocop's download of the base and the
+      # files the line's scripts write locally stay out of git, and so does Gemfile.lock (the nightly
+      # resolves fresh dependencies). No brakeman or bundler-audit ignore file: one is added only when a
+      # finding is accepted rather than fixed.
       def create_lint_files
-        create_file File.join(atom_root, ".rubocop.yml"), <<~YAML
-          # Lint base: the ATOM CI line's shared rubocop config (thecore ADR 0011). New code may not add
-          # offences; CI lints with the rubocop versions the line pins in ci/versions.yml.
-          inherit_from:
-            - #{ATOM_CI_RAW}/ci/rubocop.yml
-
-          # The line publishes with an API key (RUBYGEMS_AUTH_TOKEN or the gem server's key), which a gem
-          # requiring MFA would refuse without a one-time password.
-          Gemspec/RequireMFA:
-            Enabled: false
-        YAML
+        create_file File.join(atom_root, ".rubocop.yml"), RepoFiles.rubocop_yml(:atom)
         create_file File.join(atom_root, ".rubocop"), "--ignore-parent-exclusion\n"
-        create_file File.join(atom_root, ".gitignore"), GITIGNORE_CONTENT
+        create_file File.join(atom_root, ".gitignore"), "#{GITIGNORE_CONTENT}#{RepoFiles.gitignore_block}"
       end
 
       # The empty Behaviour inventory with its header (thecore ADR 0013), which the
@@ -633,103 +547,40 @@ module Thecore
           ".routes.draw do\n  # This ATOM's routes.\nend"
       end
 
-      # Rails' templates follow its omakase style, not the line's rubocop base: rubocop autocorrects
-      # them with the host app's own rubocop and rubocop-rails (MyApp bundles both), so the first
-      # push is lint-clean. Without them the ATOM is left as generated, and the next steps say so.
+      # Rails' templates follow its omakase style, not the line's rubocop base: rubocop autocorrects them,
+      # so the first push is lint-clean. rubocop and rubocop-rails come from the running bundle when it has
+      # them, else from the installed gems (the dev image's, at the line's versions when installed).
+      # rubocop downloads the line's base (the only network access, and an optional one): without
+      # rubocop or the network the ATOM is left as generated, and a yellow `lint` status says so.
       def autocorrect_lint
-        unless rubocop_in_bundle?
-          return say_status(:lint, "rubocop and rubocop-rails are not in this app's bundle: run `rubocop -A` in " \
+        command = rubocop_command
+        unless command
+          return say_status(:lint, "rubocop and rubocop-rails are not installed: run `rubocop -A` in " \
             "#{atom_root} before the first push (the ATOM CI line lints every push)", :yellow)
         end
 
-        clean = inside(atom_root) do
-          run("BUNDLE_GEMFILE=#{Shellwords.escape(Bundler.default_gemfile.to_s)} bundle exec rubocop -A --format quiet",
-            abort_on_failure: false)
-        end
+        clean = inside(atom_root) { run("#{command} -A --format quiet", abort_on_failure: false) }
         return if clean
 
-        say_status :lint, "rubocop left offences in #{atom_root}: fix them before the first push " \
+        say_status :lint, "rubocop did not finish clean in #{atom_root} (offences left, or the ATOM CI line's " \
+          "base could not be downloaded): run `rubocop -A` there before the first push " \
           "(the ATOM CI line lints every push)", :yellow
       end
 
-      # Writes the ATOM's CLAUDE.md from thecore's samples/ATOM_CLAUDE.md (thecore_generators#22, ADR
-      # 0006), fetched by #prefetch_claude_md before `rails plugin new` (thecore_generators#41).
-      def fetch_claude_md
-        create_file File.join(atom_root, "CLAUDE.md"), @claude_md, force: true
+      # The slim CLAUDE.md, from this gem (#57): what the ATOM is, its commands, its peculiarities.
+      def create_claude_md
+        create_file File.join(atom_root, "CLAUDE.md"), RepoFiles.atom_claude_md(file_name, @summary, @forge, gem_host),
+          force: true
       end
 
-      # `-fG` (`rails plugin new`'s own force+skip-git flags) means no git repo and no
-      # .gitignore exist yet at this point - a deliberate gap in createATOM.js this
-      # ticket narrows, not fully closes (ADR 0006): a local, safe `git init` +
-      # initial commit, but remote creation and `git submodule add` stay a logged,
-      # human-run follow-up rather than something this generator automates. No
-      # .gitignore is written (out of this ticket's scope - see ADR 0006/the ticket's
-      # own acceptance criteria, which doesn't list one): verified directly that a
-      # fresh `rails plugin new --full` output has no log/tmp/sqlite artifacts yet to
-      # need ignoring - nothing has been bundled or run against the dummy app at this
-      # point, so the initial commit is clean regardless.
-      def git_init_and_commit
-        atom_path = File.join(destination_root, atom_root)
-        committed = inside(atom_root) do
-          run("git init -q -b release/3", abort_on_failure: true)
-          run("git add -A", abort_on_failure: true)
-          # Not abort_on_failure: a freshly-generated tree always has something to
-          # commit in normal use, but `git commit` failing (e.g. "nothing to
-          # commit", however that state arose) shouldn't kill the whole process via
-          # a raw, unexplained Kernel#abort when every file this generator actually
-          # promises has already been written successfully by this point. The
-          # result is still checked below, so a real failure changes what gets
-          # logged rather than being silently treated as success.
-          run(
-            "git -c user.name=#{Shellwords.escape(@author)} -c user.email=#{Shellwords.escape(@email)} " \
-              'commit -q -m "Initial commit"',
-            abort_on_failure: false
-          )
-        end
-
-        if committed
-          say_status :next_steps, <<~MSG.strip, :yellow
-            #{file_name} is git-initialized locally with one commit, but has no remote yet. To finish wiring it in:
-              1. Create a repository for it on the git host of your choice (GitHub, GitLab, ...)
-              2. cd #{atom_path} && git remote add origin <remote-url> && git push -u origin release/3
-              3. From this app's root: git submodule add -b release/3 <remote-url> vendor/submodules/#{file_name}
-            Until the gem is published, this app's Gemfile uses it from the submodule:
-              gem "#{file_name}", path: "vendor/submodules/#{file_name}"
-            Once published (bump lib/#{file_name}/version.rb and push to release/3; the CI publishes it), switch to the published gem:
-              4. Replace that line with gem "#{file_name}", "~> <major.minor>"#{published_gem_location}
-              5. bundle update #{file_name} --conservative, then commit Gemfile.lock together with the submodule pointer
-            Its own tests run from its directory, on its own test database, as the ATOM CI line runs them: cd #{atom_path} && bundle install && (cd test/dummy && RAILS_ENV=test bin/rails db:create) && bundle exec rake test
-            Its CI is the ATOM CI line #{ATOM_CI_LINE}: ask the maintainer to add it to the Nightly watcher's watched list (thecore docs/GUIDE.md section 4.2.3).
-            From then on every change follows the same loop: edit and test in vendor/submodules/#{file_name}, bump the version, push to release/3, wait for the gem server, bundle update #{file_name} --conservative, commit Gemfile.lock + the submodule pointer.
-          MSG
-        else
-          say_status :warning, <<~MSG.strip, :red
-            #{file_name} was git-initialized, but `git commit` did not succeed - it has no commit
-            yet. Check the output above, commit by hand once resolved, then follow the usual
-            steps to create a remote and `git submodule add` it into this app.
-          MSG
-        end
-      end
-
-      # Guards against the same name-collision scenario #ensure_atom_does_not_already_exist!
-      # protects the ATOM directory itself from: a host Gemfile that already
-      # declares a same-named gem (real in this very host app - `myapp` is
-      # resolved from a gem server today) would otherwise get a second, conflicting
-      # `gem "myapp", path: ...` line appended, and the next `bundle install`
-      # fails outright ("You cannot specify the same gem twice"). In the normal
-      # case (no prior entry) this is unreachable in practice anyway, since
-      # #ensure_atom_does_not_already_exist! already refuses a name whose
-      # vendor/submodules/<name> directory exists - kept as its own explicit check
-      # since a Gemfile entry and a vendor/submodules directory are two independent
-      # pieces of state that could in principle drift apart.
-      def add_gem_to_host_gemfile
-        gemfile_path = File.join(destination_root, "Gemfile")
-        if File.exist?(gemfile_path) && File.read(gemfile_path).match?(/^\s*gem\s+["']#{Regexp.escape(file_name)}["']/)
-          say_status :skip, "Gemfile already declares '#{file_name}' - not adding a second entry", :yellow
-          return
-        end
-
-        gem file_name, path: "vendor/submodules/#{file_name}"
+      # What comes next is the caller's (`thecore-workspace add-atom --new` does all of it): this
+      # generator creates no git repository, no forge project and no host Gemfile entry (#57).
+      def print_next_steps
+        say_status :next_steps, <<~MSG.strip, :yellow
+          #{file_name} is in #{File.join(destination_root, atom_root)}, content only: no git repository, no remote, no app uses it yet.
+          Its own tests, as the ATOM CI line runs them: cd #{atom_root} && bundle install && (cd test/dummy && bin/rails db:prepare) && bundle exec rake test
+          Its CI is #{RepoFiles.atom_ci(@forge, file_name, gem_host).keys.first} on the ATOM CI line #{ATOM_CI_LINE}; an app uses it as gem "#{file_name}", "~> <major.minor>"#{published_gem_location}.
+        MSG
       end
 
       private
@@ -742,11 +593,14 @@ module Thecore
         return {} if names.empty?
 
         specs = host_lockfile_specs
-        return yield("#{host_lockfile_path} not found: --with needs the host app's resolved versions, run bundle install first.") unless specs
+        unless specs
+          return yield("#{host_lockfile_path} not found: --with needs a host app's resolved versions (--lockfile), " \
+                       "run bundle install there first.")
+        end
 
         unknown = names.reject { |name| specs.key?(name) }
         unless unknown.empty?
-          return yield("Not resolved by this host app's Gemfile.lock: #{unknown.join(", ")}. Add each Thecore ATOM " \
+          return yield("Not resolved by #{host_lockfile_path}: #{unknown.join(", ")}. Add each Thecore ATOM " \
                        "to the host app first (thecore ADR 0012), or check the name.")
         end
 
@@ -754,7 +608,7 @@ module Thecore
       end
 
       def host_lockfile_path
-        File.join(destination_root, "Gemfile.lock")
+        File.expand_path(options[:lockfile].to_s, destination_root)
       end
 
       # The host app's resolved gems, by name, or nil without a Gemfile.lock.
@@ -804,8 +658,18 @@ module Thecore
         end
       end
 
-      def rubocop_in_bundle?
-        %w[rubocop rubocop-rails].all? { |name| Gem.loaded_specs.key?(name) }
+      # rubocop with rubocop-rails: the running bundle's, else the installed gems' (the line's versions
+      # when installed), outside any bundle; nil when either is missing.
+      def rubocop_command
+        if %w[rubocop rubocop-rails].all? { |name| Gem.loaded_specs.key?(name) }
+          return "BUNDLE_GEMFILE=#{Shellwords.escape(Bundler.default_gemfile.to_s)} bundle exec rubocop"
+        end
+
+        installed = %w[rubocop rubocop-rails].to_h { |name| [name, Gem::Specification.find_all_by_name(name)] }
+        return nil if installed.values.any?(&:empty?)
+
+        version = installed["rubocop"].map(&:version).include?(Gem::Version.new(RepoFiles::RUBOCOP_VERSION)) ? RepoFiles::RUBOCOP_VERSION : nil
+        "env -u BUNDLE_GEMFILE -u RUBYOPT #{Shellwords.join([Gem.ruby, Gem.bin_path("rubocop", "rubocop", *version)])}"
       end
 
       def licence
@@ -819,7 +683,7 @@ module Thecore
       def write_licence_file
         path = File.join(atom_root, "MIT-LICENSE")
         if rubygems_host?
-          create_file path, "Copyright #{Time.now.year} #{@author}\n\n#{MIT_LICENCE_BODY}", force: true
+          create_file path, RepoFiles.mit_licence(@author), force: true
         else
           remove_file path
         end
@@ -827,63 +691,6 @@ module Thecore
 
       def atom_version
         File.read(File.join(destination_root, atom_root, "lib", file_name, "version.rb"))[/VERSION = "([^"]+)"/, 1]
-      end
-
-      # The GitHub thin caller, as in the line's README: publish target and its key only.
-      def gempush_yml
-        target, secret =
-          if rubygems_host?
-            ["rubygems", "RUBYGEMS_AUTH_TOKEN"]
-          else
-            ["https://#{gem_host}/", "GEMS_REPO_CREDENTIALS"]
-          end
-        <<~YAML
-          # Thin caller of the ATOM CI line #{ATOM_CI_LINE} (thecore ADR 0011): lint, Dummy app tests on
-          # PostgreSQL, gem SBOM, security (brakeman, bundler-audit) and the licence gate at every push / PR
-          # and nightly; a push to release/3 with a new version in lib/#{file_name}/version.rb publishes the gem
-          # only when every job is green. CI changes are made on the line, never here. The licence gate is
-          # report-only until this ATOM's licence issues are closed: then add `licence-gate: blocking`
-          # under `with:`.#{rubygems_host? ? "" : " Needs the GEMS_REPO_CREDENTIALS repository secret: the API key of #{target}."}
-          name: ATOM CI
-
-          on:
-            push:
-            pull_request:
-              branches: [release/3]
-            schedule:
-              - cron: "0 4 * * *" # Nightly, 05:00 Europe/Rome in winter (GitHub cron is UTC)
-            workflow_dispatch:
-
-          permissions:
-            contents: write # the release moment tags and creates the GitHub release
-
-          jobs:
-            atom-ci:
-              uses: gabrieletassoni/thecore/.github/workflows/atom-ci.yml@#{ATOM_CI_LINE}
-              with:
-                publish-target: #{target}
-              secrets:
-                RUBYGEMS_AUTH_TOKEN: ${{ secrets.#{secret} }}
-        YAML
-      end
-
-      # The GitLab thin caller, as in the line's README; the nightly is a pipeline schedule.
-      def gitlab_ci_yml
-        <<~YAML
-          # Thin caller of the ATOM CI line #{ATOM_CI_LINE} (thecore ADR 0011): lint, Dummy app tests on
-          # PostgreSQL, gem SBOM, security (brakeman, bundler-audit) and the licence gate on every branch
-          # pipeline (push, and the nightly pipeline schedule the Nightly watcher creates outside this
-          # file). A push to release/3 that changes lib/*/version.rb publishes the gem to the target below
-          # only when every job is green (credentials: the BANCOLINI_WRITABLE_GEMS_CREDENTIALS CI/CD
-          # variable). The licence gate is report-only until this ATOM's licence issues are closed: then
-          # add ATOM_CI_LICENCE_GATE: blocking.
-          include:
-            - remote: #{ATOM_CI_RAW}/ci/versions.yml
-            - remote: #{ATOM_CI_RAW}/ci/gitlab/atom-ci.yml
-
-          variables:
-            ATOM_CI_PUBLISH_TARGET: #{rubygems_host? ? "rubygems" : "https://#{gem_host}/"}
-        YAML
       end
 
       # --gem-host, tolerating a scheme and a trailing slash (a URL copied from a browser).
@@ -901,36 +708,9 @@ module Thecore
         gem_host == "rubygems.org"
       end
 
+      # The ATOM's folder, relative to the destination root.
       def atom_root
-        File.join("vendor", "submodules", file_name)
-      end
-
-      def dummy_database_yml
-        <<~YAML
-          # PostgreSQL only: Thecore targets PostgreSQL exclusively, so this dummy app does too
-          # (never SQLite). When DATABASE_URL is set (e.g. in the devcontainer), config/boot.rb
-          # keeps only its server/credentials and forces #{file_name}_<RAILS_ENV> as the database.
-          default: &default
-            adapter: postgresql
-            encoding: unicode
-            host: <%= ENV.fetch("PGHOST", "db") %>
-            port: <%= ENV.fetch("PGPORT", 5432) %>
-            username: <%= ENV.fetch("PGUSER", "postgres") %>
-            password: <%= ENV.fetch("PGPASSWORD", "postgres") %>
-            pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
-
-          development:
-            <<: *default
-            database: #{file_name}_development
-
-          test:
-            <<: *default
-            database: #{file_name}_test
-
-          production:
-            <<: *default
-            database: #{file_name}_production
-        YAML
+        file_name
       end
 
       # True whenever prompting for input isn't viable: --non-interactive was

@@ -90,8 +90,8 @@ module Thecore
     test 'GEN-072 every Ruby source of a root is read, an ATOM under its own name' do
       build_atom_fixture!('sample_atom')
       source = "Rails.application.config.after_initialize do\n  User.include UserConcern\nend\n"
-      engine = write_fixture('vendor/submodules/sample_atom/lib/sample_atom/engine.rb', source)
-      write_fixture('vendor/submodules/sample_atom/test/dummy/config/initializers/probe.rb', source)
+      engine = write_fixture('atoms/sample_atom/lib/sample_atom/engine.rb', source)
+      write_fixture('atoms/sample_atom/test/dummy/config/initializers/probe.rb', source)
 
       violations = JSON.parse(invoke_task('--json', '--atom=sample_atom'))['violations']
 

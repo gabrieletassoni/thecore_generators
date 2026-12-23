@@ -1,0 +1,29 @@
+# CLAUDE.md — <%= app_name %>
+
+<!-- TODO: one or two sentences on what this host app does, for whom, and which ATOMs carry its domain. -->
+
+A Thecore host app on the release line `<%= RELEASE_BRANCH %>`. The working rules (branching, releases,
+security, CI, commits) are the Workspace's: its `CLAUDE.md` and the rule pages it imports. This file
+says only what this repo is, its commands and its peculiarities.
+
+## Commands
+
+```bash
+bin/rails server
+bin/rails db:prepare                  # <folder>_dev / <folder>_test on the Workspace's Postgres (config/database.yml)
+bin/rails test
+bundle exec rubocop                   # the ATOM CI line's cops (.rubocop.yml)
+```
+
+## CI
+
+`<%= ci_file(forge) %>` runs every job of the ATOM CI line `<%= ATOM_CI_LINE %>`, all blocking: tests with the
+coverage floor in `.coverage-floor.yml` (raised by hand, never lowered), rubocop, brakeman and
+bundler-audit, practices, Gemfile pins, the SBOM and the licence gate. CI changes are made on the
+line, never here. ATOMs are pinned `gem "NAME", "~> X.Y"`, private ones inside their gem server's
+`source … do` block. The app's version is the `version` file, its licence `<%= licence %>` (declared in its
+SBOM by the CI file).
+
+## Peculiarities
+
+<!-- TODO: what an agent can't guess from the code: integrations, data rules, deploy notes. -->

@@ -18,7 +18,7 @@ require "tmpdir"
 class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
   include RedirectedDbMigratePath
 
-  destination File.expand_path("../../../tmp/generator_test/association_wiring", __dir__)
+  destination File.expand_path("../../../tmp/generator_test/association_wiring/apps/host", __dir__)
 
   setup :prepare_destination
   # The target model the references point at (GEN-019: a target found nowhere is not wired).
@@ -225,11 +225,14 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
   end
 
   test "GEN-020 cross-boundary: the concern is written where the generator ran, the dependency only logged" do
-    atom_a = File.join(destination_root, "vendor", "submodules", "atom_a")
-    atom_b = File.join(destination_root, "vendor", "submodules", "atom_b")
+    # Two ATOMs of the Workspace the host app (destination_root, <ws>/apps/host) belongs to.
+    atoms = File.join(File.dirname(destination_root, 2), "atoms")
+    FileUtils.rm_rf(atoms)
+    atom_a = File.join(atoms, "atom_a")
+    atom_b = File.join(atoms, "atom_b")
     FileUtils.mkdir_p(atom_a)
     FileUtils.touch(File.join(atom_a, "atom_a.gemspec"))
-    write_file("vendor/submodules/atom_a/lib/atom_a/engine.rb", "module AtomA\n  class Engine < ::Rails::Engine\n  end\nend\n")
+    write_file("../../atoms/atom_a/lib/atom_a/engine.rb", "module AtomA\n  class Engine < ::Rails::Engine\n  end\nend\n")
     FileUtils.mkdir_p(atom_b)
     FileUtils.touch(File.join(atom_b, "atom_b.gemspec"))
     FileUtils.rm(File.join(destination_root, "app", "models", "post.rb"))
@@ -249,7 +252,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
     # Host app to ATOM.
     output = generate_migration("AddPostRefToLikes", "post:references")
-    assert_match(%r{Add a Gemfile dependency in the host app, e\.g\.: gem "atom_b", path: "vendor/submodules/atom_b"}, output)
+    assert_match(/Add a Gemfile dependency in the host app, e\.g\.: gem "atom_b", "~> X\.Y" \(thecore-workspace link atom_b tries it from the Workspace's checkout/, output)
     assert_file concern_path("post"), /has_many :likes/
   end
 
@@ -309,7 +312,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     generate_migration("AddPostRefToComments", "post:references")
 
     assert_file "lib/acme/engine.rb" do |content|
-      assert_match(/    isolate_namespace Acme\n\n    # Concerns.*\n.*\n    initializer "association_wiring\.model_concerns", after:/, content)
+      assert_match(/    isolate_namespace Acme\n\n    # Concerns.*\n.*\n    initializer "host\.model_concerns", after:/, content)
       assert_match(/^        Post\.include ConcernPost$/, content)
       assert Prism.parse(content).success?
     end

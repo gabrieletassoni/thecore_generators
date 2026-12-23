@@ -1,0 +1,12 @@
+- uses: actions/checkout@v7
+      - name: Check out the ATOM CI line
+        uses: actions/checkout@v7
+        with:
+          repository: <%= LINE_REPO %>
+          ref: ${{ env.ATOM_CI_LINE_REF }}
+          path: .atom-ci
+      - name: Read the line's ci/versions.yml
+        run: .atom-ci/ci/bin/versions-to-output >> "$GITHUB_ENV"
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ env.ATOM_CI_RUBY_VERSION }}
