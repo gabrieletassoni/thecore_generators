@@ -6,7 +6,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
   include AtomFixture
 
   tests Thecore::Generators::CollectionActionGenerator
-  destination File.expand_path("../../../tmp/generator_test/collection_action", __dir__)
+  destination File.expand_path("../../../tmp/generator_test/collection_action/apps/host", __dir__)
 
   setup :prepare_destination
 

@@ -27,3 +27,10 @@
   developer to have it add `gem "thecore_generators", "~> 3.2"` to a `group :development do` block
   and run `bundle install` before proceeding (declining aborts the command instead of silently
   degrading). This lives entirely on the extension side — this gem has no awareness of it.
+- **The Thecore Workspace's `thecore-workspace`** (thecore_devcontainer, spec 3 of the Workspace,
+  #57) — `add-app --new` runs the App template from the gem version the dev image pins (`rails new
+  apps/<app> --database=postgresql --skip-git -m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"`
+  with `THECORE_APP_TEMPLATE_NON_INTERACTIVE`, `_RUN_INSTALLERS`, `_FORGE`, `_LICENCE`), and
+  `add-atom --new` runs `thecore-atom <name> --non-interactive ... --forge=<forge>` in the
+  Workspace's `atoms/`; both then make the repository, the forge project and the links. The
+  generators write content only (`docs/agents/app-template.md`, `docs/agents/atom-generator.md`).

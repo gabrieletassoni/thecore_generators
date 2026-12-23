@@ -1,0 +1,26 @@
+# Thin caller of the ATOM CI line <%= ATOM_CI_LINE %> (thecore ADR 0011): lint, Dummy app tests on PostgreSQL
+# with the coverage floor of .coverage-floor.yml, gem SBOM, security (brakeman, bundler-audit), practices,
+# pins and the licence gate, all blocking, at every push / PR and nightly; a push to <%= RELEASE_BRANCH %> with a
+# new version in lib/<%= gem_name %>/version.rb publishes the gem only when every job is green. CI changes are
+# made on the line, never here.<%= needs_secret %>
+name: ATOM CI
+
+on:
+  push:
+  pull_request:
+    branches: [<%= RELEASE_BRANCH %>]
+  schedule:
+    - cron: "0 4 * * *" # Nightly, 05:00 Europe/Rome in winter (GitHub cron is UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: write # the release moment tags and creates the GitHub release
+
+jobs:
+  atom-ci:
+    uses: <%= LINE_REPO %>/.github/workflows/atom-ci.yml@<%= ATOM_CI_LINE %>
+    with:
+      publish-target: <%= target %>
+      licence-gate: blocking
+    secrets:
+      RUBYGEMS_AUTH_TOKEN: ${{ secrets.<%= secret %> }}

@@ -241,10 +241,10 @@ module Thecore
         target_gem_name = File.basename(target_root)
 
         if own_is_atom && target_is_atom
-          "Add a gem dependency in this ATOM's gemspec, e.g.: spec.add_dependency \"#{target_gem_name}\""
+          "Add a gem dependency in this ATOM's gemspec, e.g.: spec.add_dependency \"#{target_gem_name}\", \"~> X.Y\""
         elsif !own_is_atom && target_is_atom
-          "Add a Gemfile dependency in the host app, e.g.: gem \"#{target_gem_name}\", " \
-            "path: \"vendor/submodules/#{target_gem_name}\""
+          "Add a Gemfile dependency in the host app, e.g.: gem \"#{target_gem_name}\", \"~> X.Y\" " \
+            "(thecore-workspace link #{target_gem_name} tries it from the Workspace's checkout until it is published)"
         else
           "The target model lives in the host app; confirm this ATOM is meant to reference host-app " \
             "code directly (no gemspec/Gemfile dependency line applies here)."

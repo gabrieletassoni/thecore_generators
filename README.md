@@ -22,32 +22,21 @@ transparently apply thecore's scaffolding conventions — no new command vocabul
 (check_practices + Root/Member Action generators) is complete** as of this release: `rails
 generate thecore:root_action`, `rails generate thecore:member_action`, and `rails
 thecore:check_practices` (Scaffold Files + Models + Actions, `--fix` included) all ship.
-**Phase 3's App application template** (porting `createApp.js`) is complete as of this release —
-both the core (`lib/templates/app_template.rb`: Rails app + Gemfile stack + vendor placeholders,
-thecore_generators#17) and devcontainer/CI/CLAUDE.md asset fetching from the thecore repo's own
-samples (thecore_generators#18) have shipped. See
-[ADR 0005](https://github.com/gabrieletassoni/thecore/blob/release/3/docs/adr/0005-app-template-scoped-to-rails-new-m-assets-sourced-from-thecore-samples.md)
-in the thecore repo for the full design. **The Collection Action generator** (`rails generate
-thecore:collection_action`, thecore_generators#21) is also complete as of this release — see
+**The App application template** (`lib/templates/app_template.rb`, `rails new -m`) and
+**`thecore:atom`** (also the `thecore-atom` executable) write the content of a new host app or ATOM
+for the Thecore Workspace layout (`apps/`, `atoms/`, `worktrees/`): since 3.24.0 (#57) they fetch
+nothing, everything they write ships in this gem, and the Workspace's `thecore-workspace add-app
+--new` / `add-atom --new` make the repository, the forge project and the links. **The Collection
+Action generator** (`rails generate thecore:collection_action`, thecore_generators#21) is also
+complete. Design: ADR 0005 and
 [ADR 0006](https://github.com/gabrieletassoni/thecore/blob/master/docs/adr/0006-atom-generator-dual-ci-manual-submodule-wiring-collection-action-reuses-existing-infra.md)
-in the thecore repo (`master`, thecore's actual default branch — unlike this gem's own
-`release/3`; the ADR 0001-0005 links above predate that distinction being double-checked).
-**`thecore:atom`** (`rails generate thecore:atom NAME`, thecore_generators#20/#22) is
-feature-complete, including its `CLAUDE.md` fetch from thecore's own `samples/ATOM_CLAUDE.md`.
-Both generators are documented in the thecore repo's `docs/GUIDE.md` (§4.2.1, §4.2.2, §4.8) and
-`docs/WALKTHROUGH.md`.
-
-`thecore:atom` reads its `CLAUDE.md` from `thecore`'s `master`; the App template fetches its
-samples from the `thecore` tag it pins (`THECORE_SAMPLES_REF`), so a sample this gem starts
-fetching must be in that tag (or on `master`, for `thecore:atom`) before the release that fetches
-it (until then the fetch 404s and the generator aborts with a message naming the file). See the
-Unreleased entries in `CHANGELOG.md` for the samples the next release needs.
+in the thecore repo, and the Thecore Workspace specs in thecore_devcontainer.
 
 ### What `rails generate model`/`rails generate migration` do now
 
 - **Context-aware placement.** `Thecore::Generators::WorkspaceContext` detects whether
-  the invoking process's `Dir.pwd` is inside a host app or an ATOM (`vendor/submodules/<atom>/`,
-  by gemspec presence — a Ruby port of `thecore_code_extension`'s `workspaceContext.js`).
+  the invoking process's `Dir.pwd` is inside a host app or an ATOM of its Thecore Workspace
+  (`<workspace>/atoms/<atom>/`, next to `<workspace>/apps/<app>`, by gemspec presence — a Ruby port of `thecore_code_extension`'s `workspaceContext.js`).
   When an ATOM is detected, the model/migration/test files land inside that ATOM's own
   `app/models`/`db/migrate`/`test` instead of the host app's. Pass `--atom=NAME` to
   override detection explicitly (works independent of `cwd`, e.g. from CI or the host-app
@@ -228,95 +217,36 @@ templates exactly:
   XHR `GET` here vs. `fetch` there), and the view adds a `form_with(..., method: :patch)` for
   the PATCH half of the example.
 
-### `rails generate thecore:atom NAME`
-
-Produces a minimal ATOM (a Rails engine, the Thecore unit of modular functionality) that follows
-the **ATOM test standard** from its first commit (ADR 0012 in `thecore`): it depends only on what
-you ask for, and its CI is the shared ATOM CI line `atom-ci/v3`. From a terminal, no VS Code
-required:
+### `thecore-atom NAME` (`thecore:atom`)
 
 ```bash
-rails generate thecore:atom tcp_debugger --with=thecore_backend_commons
+cd <workspace>/atoms
+thecore-atom tcp_debugger --forge=github                  # asks the rest
+thecore-atom tcp_debugger --non-interactive --summary="TCP Debugger" --description="Debugs TCP" \
+  --author="Jane Doe" --email=jane@example.com --url=https://github.com/OWNER/tcp_debugger --forge=gitlab \
+  [--gem-host=gems.example.com] [--with=thecore_backend_commons --lockfile=../apps/my_app/Gemfile.lock]
 ```
 
-Unlike every other generator in this gem, `thecore:atom` takes **no `--atom=NAME` option** —
-creating a *new* ATOM only ever makes sense from a host app's own root, so it doesn't include
-`Thecore::Generators::AtomAware` at all. It fails fast with a clear error if `vendor/submodules/`
-doesn't exist yet in the current app, if `NAME` isn't a valid gem name (lowercase letters,
-digits, underscores, hyphens, starting with a letter; it is underscored, as Rails does:
-`my-atom` becomes `vendor/submodules/my_atom` and the gem `my_atom`), or if
-`vendor/submodules/<NAME>` already exists — the last one matters because `rails plugin new`'s own `-f` (force) flag would otherwise
-silently overwrite an existing ATOM with the same name.
+Creates a complete ATOM in `./NAME` (underscored, as Rails does: `my-atom` becomes `./my_atom` and
+the gem `my_atom`), outside any Rails app: `rails generate` needs an app, so the gem ships the
+`thecore-atom` executable, which runs the `thecore:atom` generator with the current directory as
+destination root; from a Rails app's root the generator refuses. Content only: no git repository,
+no forge project, no host Gemfile entry (`thecore-workspace add-atom --new` does those). It writes:
 
-It prompts (interactively, or via `--summary=`/`--description=`/`--author=`/`--email=`/`--url=`
-with `--non-interactive`) for the same five fields `createATOM.js` always had, then:
+- a Rails engine (`rails plugin new --full --database=postgresql --skip-bundle`), whose gemspec
+  depends on Rails (`>= 8.1, < 8.2`) and on each `--with` ATOM at `~> X.Y` of the version the
+  `--lockfile` (a host app's `Gemfile.lock`) resolves; MIT on RubyGems, a first-party proprietary
+  licence with `--gem-host`;
+- the Dummy app on the Workspace's standard `database.yml` (`<atom>_dev`/`<atom>_test`, server from
+  `PG*`), with the host pieces Devise and CanCanCan need when the dependencies bring them;
+- the CI caller of the ATOM CI line `atom-ci/v3` for the `--forge` (`.github/workflows/gempush.yml`
+  or `.gitlab-ci.yml`), licence gate blocking, publishing to RubyGems or `--gem-host`, and
+  `.coverage-floor.yml`; `.rubocop.yml` on the line's cops, `.gitignore`, the empty Behaviour
+  inventory, the JUnit report, the slim `CLAUDE.md`;
+- then `rubocop -A` (from the bundle or the installed gems) so the first push is lint-clean.
 
-- **Dependencies are opt-in.** `--with=<atom,...>` (comma separated; given, it skips the prompt), or interactively the prompt
-  "Thecore ATOMs this ATOM depends on (comma separated, empty for none)", asked again until every
-  name resolves. Each name must be resolved by the host app's `Gemfile.lock` (a name it doesn't
-  resolve, or a missing lockfile, stops the generator before it writes anything) and is declared
-  in the gemspec as `~> X.Y` of that version, with its `require` in `lib/<name>.rb`. With none the
-  gemspec depends only on `rails ">= 8.1", "< 8.2"`, the Rails line of `atom-ci/v3`. There is no
-  `--skip-api-admin-deps` and no hard-coded Thecore version any more.
-- Reads the ATOM's `CLAUDE.md` from `thecore`'s `samples/ATOM_CLAUDE.md` first: if that fails,
-  nothing has been written.
-- Shells to `rails plugin new <absolute path> -fG --skip-gemfile-entry --skip-hotwire --full
-  --database=postgresql --skip-ci` (via `bundle exec`). The Dummy app runs on PostgreSQL (never
-  SQLite): its `database.yml` takes the server from `PGHOST`/`PGPORT`/`PGUSER`/`PGPASSWORD`
-  (default: the devcontainer's `db`) and uses `<name>_development`/`_test`/`_production`; its
-  `config/boot.rb` keeps only the server and credentials of a `DATABASE_URL` and always uses
-  `<name>_<RAILS_ENV>`, so the ATOM's tests never touch the host's development data. Rails' own
-  CI and style (`.rubocop.yml`, `bin/rubocop`, the Dummy app's `bin/ci` and `config/ci.rb`) and
-  its Propshaft settings are removed.
-- **Gemfile**: `gemspec` plus `pg`, `minitest ~> 5.25` and `minitest-reporters ~> 1.8` only (plus
-  a `source "<server>" do` block for a `--with` gem the host resolves from a private gem server).
-- **Dummy app host pieces** (`Ability`, Devise's ORM hook, ApplicationCable base classes, and a
-  stand-in for the host's asset pipeline that the Thecore engines configure at boot) and the
-  ATOM's `config/initializers/abilities.rb` are written only when the chosen dependencies bring
-  Devise or CanCanCan (read from the host's resolution).
-- **Thin callers only**: `.github/workflows/gempush.yml` calls
-  `gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` on every push, pull requests
-  to `release/3`, the nightly `schedule:` and `workflow_dispatch`; `.gitlab-ci.yml` includes the
-  line's `ci/versions.yml` and `ci/gitlab/atom-ci.yml` (the GitLab nightly is a pipeline
-  schedule, created by the Nightly watcher). The only input is the publish target.
-- **Lint files**: `.rubocop.yml` inheriting the line's base by URL (plus `Gemspec/RequireMFA` off:
-  the line publishes with an API key), `.rubocop` with `--ignore-parent-exclusion`, and a
-  `.gitignore` with `Gemfile.lock`, rubocop's `.rubocop-https*` cache and the files the line's
-  scripts write locally. When the host bundles `rubocop` and `rubocop-rails`, the generator runs
-  `rubocop -A` on the new ATOM so Rails' templates match the line's style; otherwise it says to.
-  No `config/brakeman.ignore` or `.bundler-audit.yml`: they come only with a finding to accept.
-- `Rakefile` with a `test` task: the line runs `rake test` from the ATOM's root.
-- **Licence** (ADR 0015 in `thecore`): `MIT` with `MIT-LICENSE` naming the author on RubyGems;
-  `LicenseRef-Bancolini-Proprietary` and no MIT licence file with a private `--gem-host`.
-- An empty `docs/BEHAVIOUR_INVENTORY.md` with its header (ADR 0013), filled later with the
-  `behaviour-inventory` skill.
-- Creates the Scaffold Files/directories `createATOM.js` always had: `db/migrate`, the
-  API/RailsAdmin concern directories, `config/initializers` (`after_initialize.rb`,
-  `add_to_db_migration.rb`, `assets.rb`), `config/locales` (`en.yml`/`it.yml`),
-  `lib/root_actions`/`member_actions`/`collection_actions`, JS/CSS asset directories, the
-  RailsAdmin main view directory, `db/seeds.rb`; and `test/support/junit_report.rb`
-  (minitest-reporters, on when `JUNIT_REPORT_DIR` is set), the JUnit report the line keeps.
-- `--gem-host=HOST` (default `rubygems.org`) names the gem server: the gemspec's
-  `allowed_push_host` becomes `https://HOST`, and both callers publish there (GitHub:
-  `publish-target: https://HOST/` with the `GEMS_REPO_CREDENTIALS` repository secret; GitLab:
-  `ATOM_CI_PUBLISH_TARGET: https://HOST/`). With the default they publish to RubyGems.
-- `git init`s the new ATOM directory on `release/3` with one initial commit, then **logs** (never runs) the
-  exact follow-up commands to create a remote and `git submodule add -b release/3` it into the
-  host app, the "Changing an ATOM" workflow, the test sequence the line runs (`bundle install &&
-  (cd test/dummy && RAILS_ENV=test bin/rails db:create) && bundle exec rake test`) and the Nightly watcher
-  registration — worded generically, no GitHub/GitLab assumption.
-- Adds `gem "<name>", path: "vendor/submodules/<name>"` to the host app's own `Gemfile` (via
-  Thor's own `gem` action) — skipped, with a warning, if the Gemfile already declares a gem with
-  that name (the same real collision the `vendor/submodules/<NAME>` guard above protects against,
-  one layer up: a duplicate entry for the same gem breaks the next `bundle install`). Does
-  **not** run `bundle install` — same as every other generator in this gem that touches a
-  Gemfile.
-- Fetches a `CLAUDE.md` skeleton from `thecore`'s own `samples/ATOM_CLAUDE.md` and writes it as
-  the new ATOM's `CLAUDE.md`, via `Thecore::Generators::SampleFetcher` — a shared module using
-  the exact same `THECORE_SAMPLES_SOURCE` override mechanism the App template's own asset fetch
-  already established (`ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to `thecore`'s `master`
-  branch; http(s) fetched over the network, anything else read as a local directory; read before
-  anything is written, so a failure aborts with a clear message and nothing to clean up).
+Its own tests, as the line runs them: `cd NAME && bundle install && (cd test/dummy && bin/rails
+db:prepare) && bundle exec rake test`. Details: `docs/agents/atom-generator.md`.
 
 ### `rails generate thecore:collection_action NAME`
 
@@ -345,7 +275,7 @@ A Ruby port of `thecore_code_extension`'s `checkPractices.js` — audits **Scaff
 and **Actions** (thecore_generators#14, `--fix` included).
 
 ```bash
-rails thecore:check_practices                       # host app + every ATOM under vendor/submodules/
+rails thecore:check_practices                       # host app + every ATOM in its Workspace's atoms/
 rails thecore:check_practices -- --atom=my_atom      # scope to a single ATOM
 rails thecore:check_practices -- --json              # structured output for CI/the VS Code extension
 rails thecore:check_practices -- --fix               # apply every fixable violation, no confirmation
@@ -393,104 +323,30 @@ remain (so a violation this run can't fix, e.g. an action file's own broken
 non-zero whenever an **error** remains, zero otherwise (warnings alone exit zero), so it's usable as a CI gate either
 with or without `--fix`.
 
-### Application Template (`rails new -m`) (thecore_generators#17/#18)
-
-A Ruby port of `thecore_code_extension`'s `createApp.js`, as a genuine Rails application
-template rather than a `thecore:*` generator — its entry point is `rails new -m`, not `rails
-generate`:
+### Application Template (`rails new -m`)
 
 ```bash
-rails _8.1.4.1_ new myapp --database=postgresql \
-  -m https://raw.githubusercontent.com/gabrieletassoni/thecore_generators/release/3/lib/templates/app_template.rb
+THECORE_APP_TEMPLATE_NON_INTERACTIVE=1 THECORE_APP_TEMPLATE_RUN_INSTALLERS=true \
+THECORE_APP_TEMPLATE_FORGE=github THECORE_APP_TEMPLATE_LICENCE=MIT \
+  rails new apps/my-app --database=postgresql --skip-git \
+  -m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"
 ```
 
-New apps start on Rails 8.1. Rails 8's `rails new` only generates Propshaft (there is no
-`--asset-pipeline=sprockets` any more); the template switches the app to Sprockets, which
-RailsAdmin 3 and the Thecore UI need, writes `app/assets/config/manifest.js` and links
-`"application"` in the layout (Propshaft's `:app` doesn't exist in Sprockets). With Rails 7.2's
-`rails new`, keep passing `--asset-pipeline=sprockets`. The app runs on the Thecore 3 runtime,
-not Rails 8's defaults: jobs on Solid Queue and Action Cable on Solid Cable, both in the one
-production database (ADR 0017 in thecore, #29), no Sidekiq, Redis, Solid Cache, Kamal or Thruster.
-Solid Queue and Solid Cable come with the Thecore ATOMs and their install generators
-(`thecore_backend_commons:install`, `thecore_background_jobs:install`, run last by the installer
-chain), not Rails' multi-database setup. The template does what
-`--skip-solid --skip-kamal --skip-thruster` do, so don't pass them: `--skip-kamal` would also
-turn on `force_ssl`, and a Thecore installation terminates SSL at its proxy.
+A Rails application template, run from the installed gem (`thecore-workspace add-app --new` does,
+with the version the dev image pins), never from a URL. It writes the Thecore 3 host app: the Gemfile
+stack (ATOMs pinned `~> MAJOR.MINOR`, rubocop at the ATOM CI line's versions), the Thecore 3 runtime
+(Solid Queue, Solid Cable, no Kamal/Thruster/Redis, the Thecore Dockerfile), the Workspace's standard
+`config/database.yml`, the slim `CLAUDE.md`, the CI of the chosen forge taking every job of the ATOM
+CI line (tests with the coverage floor, lint, brakeman and bundler-audit, practices, pins, SBOM,
+licence gate), `.coverage-floor.yml`, `.rubocop.yml`, `version`, the app's licence, a health check
+test and `.gitignore` (Rails' own plus the Workspace's alternative Gemfile pair). No devcontainer, no
+`vendor/submodules`: the Workspace owns them. With installers on it runs the standard installer chain
+after the bundle, then `bundle lock --add-checksums` and `rubocop -A`, so the first pipeline is green.
 
-Run inside a devcontainer already created by the "Setup Devcontainer" VS Code command — a
-bootstrap step this template doesn't invoke or modify itself (that command's own code is
-untouched), even though the template's own devcontainer-asset fetch below does overwrite the
-files that bootstrap step created, by design. See
-[ADR 0005](https://github.com/gabrieletassoni/thecore/blob/release/3/docs/adr/0005-app-template-scoped-to-rails-new-m-assets-sourced-from-thecore-samples.md)
-for the full design and why the two stay separate).
-
-- **Core Gemfile stack, active** — `devise`, `cancancan`, `rails_admin`, `sassc-rails`,
-  `model_driven_api` (`>= 3.13.2`), `thecore_ui_rails_admin` (`>= 3.8.7`), `rails-erd`
-  (`:development`). `thecore_generators` itself is added too (`~> 3.19`), `group: :development` — so the
-  generated app can immediately use every generator/task documented above without a manual
-  Gemfile edit first.
-- **Security and runtime floors** — `thecore_backend_commons ~> 3.16` (Solid Cable),
-  `thecore_background_jobs ~> 3.3` (Solid Queue) and `thecore_auth_commons >= 3.6.3` (transitive,
-  listed for their floor), `rails ~> 8.1.4, >= 8.1.4.1` (never 8.2, which the 3.x ATOMs don't
-  support), `puma >= 7.2.1`. Each carries its reason in a Gemfile comment; no Sidekiq or Redis
-  pins.
-- **What the Thecore engines need before the app can boot** — `config/initializers/00_devise_orm.rb`
-  (Devise's ActiveRecord hook: the engines load `User` at boot), the pilot's empty
-  `app/models/ability.rb` (permissions come from thecore_auth_commons) and
-  `app/channels/application_cable/{connection,channel}.rb` (Rails 8 no longer generates them),
-  written whether or not the installer chain runs.
-- **The rest of the generic Thecore ecosystem, commented out** — `thecore_print_commons`,
-  `thecore_tcp_debug`, `thecore_download_documents`, `thecore_dataentry_commons`, each with a
-  one-line purpose comment — discoverable but off by default, the same "commented but documented"
-  philosophy ADR 0005 applies to the devcontainer's `gh`/`glab` CLI mounts below.
-  `thecore_settings` and `thecore_ui_commons` are named as already in the bundle (dependencies
-  of the gems above), not offered.
-- **`vendor/submodules/`/`vendor/external/`** — created empty (a `.keep` file each), not
-  pre-wired with any submodule or gem. Per ADR 0005 these are developer-convenience clone
-  locations, not template content.
-- **Devcontainer/CI/CLAUDE.md**, fetched from the `thecore` repo's own `samples/` (single source
-  of truth, not duplicated here) and written unconditionally, overwriting whatever the bootstrap
-  "Setup Devcontainer" step created: `.devcontainer/*` (base image, plugin mounts, `gh`/`glab`
-  CLI config mounts commented out by default), **both** `.gitlab-ci.yml` and
-  `.github/workflows/ci.yml` (build/test/lint/deploy, no customer-specific paths — no hosting-
-  profile prompt, same git-hosting-agnostic reasoning ADR 0006 established for `thecore:atom`'s
-  own dual-CI generation, extended here by ADR 0007/thecore_generators#25), the security
-  scanning next to them (`.github/workflows/security.yml`, and on GitLab SAST, Secret Detection,
-  brakeman, bundler-audit and a `security-summary` job running `script/security_summary.rb`,
-  fetched with its test `test/script/security_summary_test.rb`), the on-demand system tests
-  (`test/application_system_test_case.rb` and the smoke test `test/system/sign_in_test.rb`,
-  against the devcontainer's `selenium` and `ldap` services; ADR 0010 in `thecore`), and `CLAUDE.md`
-  (universal sections only, project-specific sections left as TODO placeholders), plus
-  `AGENTS.md` (points to `CLAUDE.md`) and `docs/agents/` (issue tracker picked from the git
-  remote's host, GitHub or GitLab Issues; triage labels; domain docs). The fetch
-  location is one overridable point,
-  `ENV["THECORE_SAMPLES_SOURCE"]`, defaulting to the raw GitHub URL for `thecore`'s `samples/`
-  at the tag the template pins (`THECORE_SAMPLES_REF`, `samples-2026-12-23`; never the moving
-  `master`).
-- **Test-database rule** — the generated `test/test_helper.rb` replaces whatever database
-  `DATABASE_URL` names with `<app>_test` before the app boots. The devcontainer's `DATABASE_URL`
-  points at development, so running tests never touches development data.
-- **No root `Dockerfile`** — the `Dockerfile` and `bin/docker-entrypoint` that `rails new`
-  generates are removed, so the Thecore build script (`app-compile.sh` in `thecore_devcontainer`)
-  builds the app with the Thecore Dockerfile instead of Rails' own. `.dockerignore` is kept.
-- **The standard installer chain** (`devise:install`, `rails_admin:install`, `active_storage:
-  install`, `action_text:install`, `action_mailbox:install`, `erd:install`, then
-  `thecore_backend_commons:install` (Solid Cable's `config/cable.yml`) and
-  `thecore_background_jobs:install` (`bin/jobs`, the Solid Queue worker's command);
-  `devise:install` with `--orm=active_record`, since this gem is the app's generator ORM;
-  each preceded by the necessary `bundle install`) is genuinely optional, gated behind an
-  interactive prompt (`yes?`, wrapped in `after_bundle` so it only ever runs once the gems
-  above are actually bundled) — a developer bootstrapping without network access can decline
-  and run these by hand later.
-- **Non-interactive/unattended mode**: set `THECORE_APP_TEMPLATE_NON_INTERACTIVE` (any non-blank
-  value) to bypass the installer-chain prompt above. When set, `THECORE_APP_TEMPLATE_RUN_INSTALLERS`
-  (`"true"` or `"false"`) is required — the template aborts with a clear message if it's missing
-  or unrecognized, rather than guessing, before it writes anything. Example:
-  ```bash
-  THECORE_APP_TEMPLATE_NON_INTERACTIVE=1 THECORE_APP_TEMPLATE_RUN_INSTALLERS=true \
-    rails _8.1.4.1_ new myapp --database=postgresql \
-    -m https://raw.githubusercontent.com/gabrieletassoni/thecore_generators/release/3/lib/templates/app_template.rb
-  ```
+Switches: `THECORE_APP_TEMPLATE_NON_INTERACTIVE` (any value), `THECORE_APP_TEMPLATE_RUN_INSTALLERS`
+(`true`/`false`) and `THECORE_APP_TEMPLATE_FORGE` (`github`/`gitlab`), both required non-interactively
+and asked otherwise, `THECORE_APP_TEMPLATE_LICENCE` (SPDX, default `MIT`). Details:
+`docs/agents/app-template.md`.
 
 ## Installation
 

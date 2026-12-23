@@ -1,0 +1,10 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Creates a Thecore ATOM in ./NAME, outside any Rails app: the `thecore:atom` generator with the current
+# directory as its destination root. `thecore-workspace add-atom --new` runs it in the Workspace's
+# atoms/ folder. Options: `thecore-atom --help`.
+require 'rails/generators'
+require 'generators/thecore/atom/atom_generator'
+
+Thecore::Generators::AtomGenerator.start(ARGV, destination_root: Dir.pwd)

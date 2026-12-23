@@ -48,35 +48,40 @@ additive behavior layered with `super` calls, not a fork.
 
 ## `Thecore::Generators::WorkspaceContext` (`lib/generators/thecore/workspace_context.rb`)
 
-A Ruby port of `thecore_code_extension`'s `libs/workspaceContext.js` — specifically its
-`atomRootOf`/`hasGemspec` gemspec-presence-under-`vendor/submodules/` detection. The extension
-resolved workspace context from a right-clicked VS Code folder; a terminal invocation has no
-such folder, so this module resolves it from the invoking process's `Dir.pwd` instead.
+A Ruby port of `thecore_code_extension`'s `libs/workspaceContext.js` gemspec-presence detection
+(`atomRootOf`/`hasGemspec`), in the Thecore Workspace layout since 3.24.0 (#57, thecore_devcontainer
+spec 2): host apps under `<workspace>/apps/` (ticket worktrees under `<workspace>/worktrees/`), ATOMs
+under `<workspace>/atoms/`, one checkout each, shared by every app; nothing here knows
+`vendor/submodules` any more. The extension resolved workspace context from a right-clicked VS Code
+folder; a terminal invocation has no such folder, so this module resolves it from the invoking
+process's `Dir.pwd` instead.
 
-- **`atom_root_of(dir)`** — walks up from `dir` until the immediate parent directory is
-  `vendor/submodules`; that child is the ATOM root. Returns `nil` if `dir` isn't inside a
-  `vendor/submodules/<atom>/` tree at all.
+- **`atoms_dir(app_root)`** — `<workspace>/atoms` when `app_root`'s parent folder is `apps` or
+  `worktrees`, else `nil` (an app outside a Workspace has no ATOMs to target).
+- **`atom_root_of(dir)`** — walks up from `dir` until the immediate parent directory is named
+  `atoms`; that child is the ATOM root. Returns `nil` if `dir` isn't inside an `atoms/<atom>/`
+  tree at all.
 - **`gemspec_path_for(atom_dir)`/`valid_atom_dir?`** — an ATOM directory is valid only if it
   contains `<dirname>.gemspec` or the dash-to-underscore variant (gem names can't contain
   dashes) — ported from `hasGemspec`.
 - **`atom_dir_for(cwd:, app_root:, atom_name: nil)`** — the single entry point generators call.
   When `atom_name` (a `--atom=NAME` option) is present, it resolves
-  `<app_root>/vendor/submodules/<atom_name>` directly (only a plain name matching
+  `<workspace>/atoms/<atom_name>` directly (outside a Workspace it raises, naming the layout) (only a plain name matching
   `PLAIN_ATOM_NAME`, `/\A[a-zA-Z0-9][\w.-]*\z/`: never a path, thecore_generators#34), **skipping `cwd`-based detection
   entirely** — this is what lets `--atom=NAME` work "from anywhere", independent of `cwd`.
   Otherwise it falls back to `cwd`-based `atom_root_of` detection. Raises `Thor::Error` (not a
   silent nil) when an explicit `--atom=NAME` doesn't resolve to a valid ATOM, or when `cwd`
-  lands inside `vendor/submodules/` but the directory has no gemspec.
-  A cwd-detected ATOM is only honored when it is `app_root` itself or lives inside it — an
-  ATOM that merely *encloses* `app_root` (an ATOM's own `test/dummy`, or this gem's own test
-  suite run from a checkout at `<host>/vendor/submodules/thecore_generators` with a tmp
-  `destination_root` nested inside it) is ignored, otherwise every generated file would be
+  lands inside an ATOM of the app's Workspace that has no gemspec.
+  A cwd-detected ATOM is only honored when it is `app_root` itself or an ATOM of the app's own
+  Workspace (`atoms_dir(app_root)`) — any other `atoms/<x>` above cwd (an ATOM's own `test/dummy`,
+  or this gem's own test suite run from a checkout at `<workspace>/atoms/thecore_generators` with a
+  tmp `destination_root` nested inside it) is ignored, otherwise every generated file would be
   redirected out of `destination_root` into that enclosing directory. For a real `rails
   generate` the app root is always an ancestor of cwd, so the normal outcome is unchanged.
 - **`model_root_for(class_name:, app_root:)`** — a different lookup, used only by
   `AssociationWiring` (below): given a model's class name, finds which app/ATOM its
   `app/models/<name>.rb` file actually lives under (host app's own `app/models` first, then each
-  valid ATOM under `vendor/submodules/`, alphabetically). Returns the absolute app/ATOM root, or
+  valid ATOM of the app's Workspace `atoms/`, alphabetically). Returns the absolute app/ATOM root, or
   `nil` if the model doesn't exist anywhere yet — `AssociationWiring` then wires nothing
   (thecore_generators#35).
 
