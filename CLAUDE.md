@@ -6,7 +6,7 @@ Rails-native generators for Thecore 3 apps and ATOMs. It hooks Rails' own `rails
 
 ```
 lib/thecore_generators/       railtie.rb (ORM registration + rake tasks), check_practices.rb, reloadable_extensions.rb (also run alone by the ATOM CI line), version.rb
-lib/generators/thecore/       workspace_context.rb, host_bundle.rb, atom_aware.rb, exit_on_failure.rb, association_wiring.rb, model_concerns_initializer.rb, companion_files.rb, locale_files.rb,
+lib/generators/thecore/       workspace_context.rb, host_bundle.rb, atom_aware.rb, exit_on_failure.rb, association_wiring.rb, concern_module.rb, model_concerns_initializer.rb, companion_files.rb, locale_files.rb,
                               action_companion.rb, tty_detection.rb, repo_files.rb + repo_files/ (the files a new repo gets), line_rubocop.rb,
                               app_template_settings.rb,
                               model/, migration/, root_action/, member_action/, collection_action/, atom/
