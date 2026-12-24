@@ -94,7 +94,6 @@ Layout/LineEndStringConcatenationIndentation:
     - 'lib/generators/thecore/association_wiring.rb'
     - 'lib/generators/thecore/atom/atom_generator.rb'
     - 'lib/generators/thecore/model/model_generator.rb'
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/tasks/thecore_generators_tasks.rake'
     - 'lib/templates/app_template.rb'
     - 'test/templates/app_template_test.rb'
@@ -179,7 +178,6 @@ Metrics/MethodLength:
   Exclude:
     - 'lib/generators/thecore/association_wiring.rb'
     - 'lib/generators/thecore/atom/atom_generator.rb'
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/generators/thecore/workspace_context.rb'
     - 'lib/thecore_generators/check_practices.rb'
     - 'test/generators/thecore/atom_generator_test.rb'
@@ -210,7 +208,6 @@ Naming/MethodParameterName:
 # Configuration parameters: NilOrEmpty, NotPresent, UnlessPresent.
 Rails/Blank:
   Exclude:
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/templates/app_template.rb'
 
 Rails/Exit:
@@ -309,7 +306,6 @@ Style/EmptyStringInsideInterpolation:
 # Configuration parameters: AllowedVariables, DefaultToNil.
 Style/FetchEnvVar:
   Exclude:
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/templates/app_template.rb'
     - 'test/generators/thecore/atom_generator_test.rb'
 
@@ -328,7 +324,6 @@ Style/FrozenStringLiteralComment:
     - 'lib/generators/thecore/migration/migration_generator.rb'
     - 'lib/generators/thecore/model/model_generator.rb'
     - 'lib/generators/thecore/root_action/root_action_generator.rb'
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/generators/thecore/tty_detection.rb'
     - 'lib/generators/thecore/workspace_context.rb'
     - 'lib/tasks/thecore_generators_tasks.rake'
@@ -356,10 +351,6 @@ Style/FrozenStringLiteralComment:
     - 'test/dummy/config/initializers/permissions_policy.rb'
     - 'test/dummy/config/puma.rb'
     - 'test/dummy/config/routes.rb'
-    - 'test/fixtures/thecore_samples/script/security_summary.rb'
-    - 'test/fixtures/thecore_samples/test/application_system_test_case.rb'
-    - 'test/fixtures/thecore_samples/test/script/security_summary_test.rb'
-    - 'test/fixtures/thecore_samples/test/system/sign_in_test.rb'
     - 'test/generators/placeholder_generator_test.rb'
     - 'test/generators/thecore/association_wiring_test.rb'
     - 'test/generators/thecore/atom_generator_test.rb'
@@ -385,7 +376,6 @@ Style/FrozenStringLiteralComment:
 Style/IfUnlessModifier:
   Exclude:
     - 'lib/generators/thecore/atom/atom_generator.rb'
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/generators/thecore/workspace_context.rb'
     - 'lib/templates/app_template.rb'
     - 'lib/thecore_generators/check_practices.rb'
@@ -469,7 +459,6 @@ Style/StringLiterals:
     - 'lib/generators/thecore/migration/migration_generator.rb'
     - 'lib/generators/thecore/model/model_generator.rb'
     - 'lib/generators/thecore/root_action/root_action_generator.rb'
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/generators/thecore/workspace_context.rb'
     - 'lib/tasks/thecore_generators_tasks.rake'
     - 'lib/templates/app_template.rb'
@@ -515,7 +504,6 @@ Style/StringLiteralsInInterpolation:
   Exclude:
     - 'lib/generators/thecore/action_companion.rb'
     - 'lib/generators/thecore/atom/atom_generator.rb'
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/thecore_generators/check_practices.rb'
     - 'test/dummy/config/boot.rb'
     - 'test/templates/app_template_test.rb'
@@ -564,7 +552,6 @@ Style/YAMLFileRead:
 Layout/LineLength:
   Exclude:
     - 'lib/generators/thecore/atom/atom_generator.rb'
-    - 'lib/generators/thecore/sample_fetcher.rb'
     - 'lib/tasks/thecore_generators_tasks.rake'
     - 'lib/templates/app_template.rb'
     - 'lib/thecore_generators/check_practices.rb'

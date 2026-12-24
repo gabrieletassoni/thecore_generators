@@ -65,7 +65,7 @@ its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
   commit no lockfile) followed by one `spec.add_dependency` per chosen ATOM;
   `required_ruby_version >= 3.3`. Licence (ADR 0015): `MIT` on RubyGems, with `MIT-LICENSE`'s
   copyright line naming `--author` (Rails writes the git user); with a private `--gem-host`
-  the first-party proprietary licence (`PROPRIETARY_LICENCE`), `MIT-LICENSE` deleted and dropped from `spec.files`.
+  the first-party proprietary licence (`RepoFiles::PROPRIETARY_LICENCE`), `MIT-LICENSE` deleted and dropped from `spec.files`.
   `lib/<name>.rb` gets a `require` per chosen ATOM (`setup_gemfile`).
 - **Gemfile** (`setup_gemfile`, rewritten whole): `source "https://rubygems.org"`, `gemspec`, then
   `DEV_TEST_GEMS` (`pg`, `minitest ~> 5.25` because Rails' runner breaks on Minitest 6,
@@ -99,9 +99,10 @@ its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
   `include: remote:` of the line's `ci/versions.yml` and `ci/gitlab/atom-ci.yml`,
   `ATOM_CI_PUBLISH_TARGET` `rubygems` or `https://HOST/`, `ATOM_CI_LICENCE_GATE: blocking`; its
   nightly is a pipeline schedule the Nightly watcher creates (ADR 0018). Plus `.coverage-floor.yml`
-  (line 70, branch 80: a fresh ATOM measures 71.42% line, because `lib/<name>/version.rb` loads with
-  the gemspec before SimpleCov starts, and 100% branch); raised by hand, never lowered.
-- **Lint files** (`create_lint_files`): `.rubocop.yml` inheriting
+  (line 71, branch 100, `RepoFiles::COVERAGE_FLOORS`: what a fresh ATOM measures on the line, rounded down;
+  71.42% line, because `lib/<name>/version.rb` loads with the gemspec before SimpleCov starts); raised by
+  hand, never lowered.
+- **Lint files** (`create_lint_files`, `LineRubocop.files`): `.rubocop.yml` inheriting
   `https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/rubocop.yml` (no
   `.rubocop_todo.yml`: a new ATOM has no offences to freeze) with `Gemspec/RequireMFA` off (the
   line publishes with an API key, which an MFA-required gem refuses without a one-time password),
@@ -113,14 +114,14 @@ its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
 - **Lint-clean output**: Rails' templates follow its omakase style (double quotes, spaces inside
   array brackets, no frozen-string comment), about 140 offences against the line's base.
   `prepare_sources_for_lint` fixes what rubocop can't autocorrect (a doc comment from `--summary`
-  on the top-level module, a comment in the empty engine route block); `autocorrect_lint` then
-  runs `rubocop -A --format quiet` in the ATOM (`rubocop_command`): the running bundle's
+  on the top-level module, a comment in the empty engine route block); `autocorrect_lint` then runs `rubocop -A --format quiet` in the ATOM (`rubocop_command`, `LineRubocop.autocorrect`): the running bundle's
   (`BUNDLE_GEMFILE=<Bundler.default_gemfile> bundle exec rubocop`, this gem's in its tests) when it
   has `rubocop` and `rubocop-rails`, else the installed gems' (the line's `RUBOCOP_VERSION` when
   installed, outside any bundle: `env -u BUNDLE_GEMFILE -u RUBYOPT ruby <rubocop>`), the dev
-  image's when run by `thecore-workspace add-atom --new`. rubocop downloads the line's base into its
-  cache root: the only network access, optional. Without rubocop, without the network, or when
-  offences remain, it logs a yellow `lint` status saying to run `rubocop -A` before the first push.
+  image's when run by `thecore-workspace add-atom --new`. Its `--config` is a temporary copy of the
+  ATOM's `.rubocop.yml` that reads the line's base from this gem (`repo_files/line_rubocop.yml`, compared
+  with the line's by `line_rubocop_test.rb`) instead of its URL, so nothing is downloaded. Without rubocop,
+  or when offences remain, it logs a yellow `lint` status.
   The constants and the `abilities.rb.tt` template are written in the base's style already.
 - **`Rakefile`** (`setup_rakefile`, `RAKEFILE_CONTENT`): Rails' plugin Rakefile plus a
   `Rake::TestTask` `test` (default task), because the line runs `rake test` from the ATOM's root
@@ -158,13 +159,14 @@ or stop before `rails plugin new`; the prompt, `rubocop_command` and missing-rub
 hand-written host lockfile (`write_host_lockfile!`: thecore_backend_commons 3.16.0 →
 thecore_auth_commons → devise, cancancan) at the Workspace's `apps/host/Gemfile.lock`. The
 `thecore-atom` test runs the executable in its own process with `test/support/offline.rb` preloaded
-(every TCP connection refused) and an empty rubocop cache: the ATOM is generated whole, offline, and
-rubocop's download of the line's base is refused. The two end-to-end tests (GitHub with no `--with`;
+(every TCP connection refused and logged) and an empty rubocop cache: the ATOM is generated whole and
+autocorrected, and the log of connection attempts is empty. The two end-to-end tests (GitHub with no `--with`;
 GitLab with `--with=thecore_backend_commons` and a private `--gem-host`) assert the files, then
 `assert_generated_atom_passes_line_test` runs what the line's lint and test jobs run: `bundle exec
 rubocop` on the line's base (this gem's bundle pins the line's versions), then in the ATOM's own
-bundle `bundle install`, `RAILS_ENV=test bin/rails db:create` in `test/dummy` and `bundle exec rake
-test`, requiring runs with no failure and no skip, and the JUnit report with `JUNIT_REPORT_DIR`. Ruby
+bundle the commands its next steps and `CLAUDE.md` print (`bundle install`,
+`RepoFiles::ATOM_CREATE_TEST_DATABASE`, `RepoFiles::ATOM_RUN_TESTS`), with a `DATABASE_URL` of an unreachable
+server set to prove that they never use it (#55), requiring runs with no failure and no skip, and the JUnit report with `JUNIT_REPORT_DIR`. Ruby
 files are compared with `assert_ruby_file`, which turns single quotes into double ones: rubocop's
 autocorrect decides the quoting. They need the network (the ATOM's bundle) and PostgreSQL (`PG*`).
 Running it in a container as a non-root user whose `GEM_HOME` isn't writable, point `GEM_HOME` at a

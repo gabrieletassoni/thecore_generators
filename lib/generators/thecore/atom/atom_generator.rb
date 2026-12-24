@@ -3,6 +3,7 @@ require "rails/version"
 require "generators/thecore/exit_on_failure"
 require "generators/thecore/tty_detection"
 require "generators/thecore/repo_files"
+require "generators/thecore/line_rubocop"
 require "shellwords"
 require "yaml"
 require "set"
@@ -52,7 +53,7 @@ module Thecore
         desc: "The Gemfile.lock whose versions resolve --with (a host app's, e.g. ../apps/my_app/Gemfile.lock), " \
               "relative to the current directory"
 
-      class_option :gem_host, type: :string, default: "rubygems.org",
+      class_option :gem_host, type: :string, default: RepoFiles::RUBYGEMS_HOST,
         desc: "Where the ATOM's gem is published: rubygems.org (the default, as for the base " \
               "thecore_* gems, MIT) or a private gem server's host name (e.g. gems.example.com, " \
               "first-party proprietary licence). Sets the gemspec's allowed_push_host and the " \
@@ -77,13 +78,7 @@ module Thecore
       # The Rails line of the ATOM CI line atom-ci/v3 (thecore ADR 0012), the only one an ATOM is
       # tested on. The upper bound stays because ATOMs commit no Gemfile.lock.
       RAILS_REQUIREMENTS = [">= 8.1", "< 8.2"].freeze
-      # The ATOM CI line every generated ATOM calls (thecore ADR 0011): only its thin caller and lint
-      # files are written here, never copies of its jobs.
-      ATOM_CI_LINE = RepoFiles::ATOM_CI_LINE
       DEPENDENCIES_PROMPT = "Thecore ATOMs this ATOM depends on (comma separated, empty for none):"
-      # Licence policy (thecore ADR 0015): base gems on RubyGems are MIT, gems on a private gem server
-      # are first-party and proprietary.
-      PROPRIETARY_LICENCE = "LicenseRef-Bancolini-Proprietary"
       GEM_HOST_PATTERN = /\A[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d+)?\z/i
 
       # Faithful port of templates/createATOM/after_initialize.rb /
@@ -363,8 +358,8 @@ module Thecore
 
       # #create_file already `mkdir_p`s its own parent directory, so a separate
       # #empty_directory call per entry would just be redundant work (and, for the
-      # 3 of these 12 that #create_scaffold_files/#create_locale_files/
-      # #create_ci_files populate with a real file moments later, entirely so).
+      # 2 of these 11 that #create_scaffold_files and #create_locale_files populate
+      # with a real file moments later, entirely so).
       def create_scaffold_directories
         SCAFFOLD_DIRECTORIES.each { |dir| create_file(File.join(atom_root, dir, ".keep")) }
       end
@@ -408,22 +403,20 @@ module Thecore
       # app tests with the coverage floor, SBOM, security, practices, pins and the licence gate, all
       # blocking, at push/PR, release and nightly. The only input is the publish target (--gem-host). The
       # GitHub nightly is the caller's schedule; the GitLab one a pipeline schedule. The coverage floor
-      # starts below what the generated ATOM measures, raised by hand, never lowered.
+      # starts at what the generated ATOM measures, raised by hand, never lowered.
       def create_ci_files
-        RepoFiles.atom_ci(@forge, file_name, gem_host).each do |path, content|
+        RepoFiles.atom_ci(gem_name: file_name, forge: @forge, gem_host: gem_host).each do |path, content|
           create_file File.join(atom_root, path), content
         end
-        create_file File.join(atom_root, ".coverage-floor.yml"), RepoFiles.coverage_floor_yml
+        create_file File.join(atom_root, ".coverage-floor.yml"), RepoFiles.coverage_floor_yml(:atom)
       end
 
-      # The line's rubocop base, inherited by URL; `--ignore-parent-exclusion` keeps the base's Exclude
-      # list working when the ATOM sits inside another repo's tree; rubocop's download of the base and the
-      # files the line's scripts write locally stay out of git, and so does Gemfile.lock (the nightly
+      # The line's rubocop base, inherited by URL (LineRubocop); rubocop's download of the base and
+      # the files the line's scripts write locally stay out of git, and so does Gemfile.lock (the nightly
       # resolves fresh dependencies). No brakeman or bundler-audit ignore file: one is added only when a
       # finding is accepted rather than fixed.
       def create_lint_files
-        create_file File.join(atom_root, ".rubocop.yml"), RepoFiles.rubocop_yml(:atom)
-        create_file File.join(atom_root, ".rubocop"), "--ignore-parent-exclusion\n"
+        LineRubocop.files(:atom).each { |path, content| create_file File.join(atom_root, path), content }
         create_file File.join(atom_root, ".gitignore"), "#{GITIGNORE_CONTENT}#{RepoFiles.gitignore_block}"
       end
 
@@ -500,7 +493,7 @@ module Thecore
         content = File.read(File.join(destination_root, gemspec_path))
 
         dependencies = [
-          "  # The Rails line of the ATOM CI line #{ATOM_CI_LINE} (thecore ADR 0012), the only one this gem is",
+          "  # The Rails line of the ATOM CI line #{RepoFiles::ATOM_CI_LINE} (thecore ADR 0012), the only one this gem is",
           "  # tested on. The upper bound stays because ATOMs commit no Gemfile.lock.",
           "  spec.add_dependency \"rails\", #{RAILS_REQUIREMENTS.map(&:inspect).join(", ")}",
         ]
@@ -550,8 +543,8 @@ module Thecore
       # Rails' templates follow its omakase style, not the line's rubocop base: rubocop autocorrects them,
       # so the first push is lint-clean. rubocop and rubocop-rails come from the running bundle when it has
       # them, else from the installed gems (the dev image's, at the line's versions when installed).
-      # rubocop downloads the line's base (the only network access, and an optional one): without
-      # rubocop or the network the ATOM is left as generated, and a yellow `lint` status says so.
+      # The line's base is read from this gem's copy, so nothing is downloaded (GEN-076). Without rubocop the
+      # ATOM is left as generated, and a yellow `lint` status says so.
       def autocorrect_lint
         command = rubocop_command
         unless command
@@ -559,18 +552,19 @@ module Thecore
             "#{atom_root} before the first push (the ATOM CI line lints every push)", :yellow)
         end
 
-        clean = inside(atom_root) { run("#{command} -A --format quiet", abort_on_failure: false) }
+        clean = LineRubocop.autocorrect(:atom) do |arguments|
+          inside(atom_root) { run("#{command} #{arguments}", abort_on_failure: false) }
+        end
         return if clean
 
-        say_status :lint, "rubocop did not finish clean in #{atom_root} (offences left, or the ATOM CI line's " \
-          "base could not be downloaded): run `rubocop -A` there before the first push " \
+        say_status :lint, "rubocop left offences in #{atom_root}: fix them before the first push " \
           "(the ATOM CI line lints every push)", :yellow
       end
 
       # The slim CLAUDE.md, from this gem (#57): what the ATOM is, its commands, its peculiarities.
       def create_claude_md
-        create_file File.join(atom_root, "CLAUDE.md"), RepoFiles.atom_claude_md(file_name, @summary, @forge, gem_host),
-          force: true
+        content = RepoFiles.atom_claude_md(gem_name: file_name, summary: @summary, forge: @forge, gem_host: gem_host)
+        create_file File.join(atom_root, "CLAUDE.md"), content, force: true
       end
 
       # What comes next is the caller's (`thecore-workspace add-atom --new` does all of it): this
@@ -578,8 +572,8 @@ module Thecore
       def print_next_steps
         say_status :next_steps, <<~MSG.strip, :yellow
           #{file_name} is in #{File.join(destination_root, atom_root)}, content only: no git repository, no remote, no app uses it yet.
-          Its own tests, as the ATOM CI line runs them: cd #{atom_root} && bundle install && (cd test/dummy && bin/rails db:prepare) && bundle exec rake test
-          Its CI is #{RepoFiles.atom_ci(@forge, file_name, gem_host).keys.first} on the ATOM CI line #{ATOM_CI_LINE}; an app uses it as gem "#{file_name}", "~> <major.minor>"#{published_gem_location}.
+          Its own tests, as the ATOM CI line runs them: cd #{atom_root} && bundle install && #{RepoFiles::ATOM_CREATE_TEST_DATABASE} && #{RepoFiles::ATOM_RUN_TESTS}
+          Its CI is #{RepoFiles.atom_ci_file(@forge)} on the ATOM CI line #{RepoFiles::ATOM_CI_LINE}; an app uses it as gem "#{file_name}", "~> <major.minor>"#{published_gem_location}.
         MSG
       end
 
@@ -652,7 +646,7 @@ module Thecore
           next unless source.is_a?(Bundler::Source::Rubygems)
 
           remotes = source.remotes.map(&:to_s)
-          next if remotes.empty? || remotes.any? { |remote| remote.match?(%r{\Ahttps?://rubygems\.org/?\z}) }
+          next if remotes.empty? || remotes.any? { |remote| RepoFiles.rubygems_host?(host_of(remote)) }
 
           sources[remotes.first] << name
         end
@@ -673,7 +667,7 @@ module Thecore
       end
 
       def licence
-        rubygems_host? ? "MIT" : PROPRIETARY_LICENCE
+        rubygems_host? ? "MIT" : RepoFiles::PROPRIETARY_LICENCE
       end
 
       # MIT-LICENSE names the ATOM's author (Rails writes the git user's name). A proprietary gem
@@ -689,13 +683,18 @@ module Thecore
         end
       end
 
+      # In either quote style: Rails writes double quotes, the line's cops single ones.
       def atom_version
-        File.read(File.join(destination_root, atom_root, "lib", file_name, "version.rb"))[/VERSION = "([^"]+)"/, 1]
+        File.read(File.join(destination_root, atom_root, "lib", file_name, "version.rb"))[/VERSION = (["'])(.+?)\1/, 2]
       end
 
       # --gem-host, tolerating a scheme and a trailing slash (a URL copied from a browser).
       def gem_host
-        options[:gem_host].to_s.strip.sub(%r{\Ahttps?://}i, "").chomp("/").downcase
+        host_of(options[:gem_host])
+      end
+
+      def host_of(server)
+        server.to_s.strip.sub(%r{\Ahttps?://}i, "").chomp("/").downcase
       end
 
       def published_gem_location
@@ -705,7 +704,7 @@ module Thecore
       end
 
       def rubygems_host?
-        gem_host == "rubygems.org"
+        RepoFiles.rubygems_host?(gem_host)
       end
 
       # The ATOM's folder, relative to the destination root.

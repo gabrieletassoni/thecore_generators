@@ -25,7 +25,8 @@ module Thecore
     module AtomAware
       def self.included(base)
         base.class_option :atom, type: :string, default: nil,
-          desc: "Explicit ATOM name (a folder of the Workspace's atoms/) to target, overriding cwd-based detection"
+          desc: "Explicit ATOM name (a folder of the Workspace's atoms/, or an ATOM's in worktrees/) " \
+                'to target, overriding cwd-based detection'
       end
 
       def initialize(*args)

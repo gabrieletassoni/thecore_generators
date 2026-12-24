@@ -17,10 +17,10 @@ entries carry their ticket.
 `lib/thecore_generators/version.rb` and `lib/thecore_generators/railtie.rb` (the `:thecore` ORM
 registration and the `rake_tasks` hook) are internal to [Model and migration
 hook](#model-and-migration-hook) (the rake hook is named in [check_practices](#check_practices));
-`workspace_context.rb`, `atom_aware.rb` and `tty_detection.rb` are internal to the model hook
-(also used by the action generators, the ATOM generator and check_practices);
+`workspace_context.rb`, `host_bundle.rb`, `atom_aware.rb` and `tty_detection.rb` are internal to the
+model hook (also used by the action generators, the ATOM generator and check_practices);
 `companion_files.rb` and `action_companion.rb` are internal to [Action
-generators](#action-generators); `repo_files.rb` (and `repo_files/`) is internal to [ATOM
+generators](#action-generators); `repo_files.rb` (and `repo_files/`) and `line_rubocop.rb` are internal to [ATOM
 generator](#atom-generator) and [App template](#app-template), `app_template_settings.rb` to [App
 template](#app-template), `exe/thecore-atom` to [ATOM generator](#atom-generator); `lib/tasks/thecore_generators_tasks.rake` and
 `lib/thecore_generators/check_practices.rb` and `reloadable_extensions.rb` are [check_practices](#check_practices);
@@ -31,45 +31,35 @@ routes, no jobs and nothing that runs in production.
 and test never load it. In development `Bundler.require` loads the Railtie at boot: from then on
 `rails generate model`/`migration` resolve to `thecore:model`/`thecore:migration`, and
 `rails thecore:check_practices` exists. The `thecore:*` generators are discovered only when
-`rails generate` runs. The App template is never loaded from the gem: callers run it by URL
-(`rails new -m https://raw.githubusercontent.com/gabrieletassoni/thecore_generators/release/3/lib/templates/app_template.rb`).
+`rails generate` runs. The App template and `thecore-atom` run outside any app, from the installed gem
+(`rails new -m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"`, GEN-065,
+GEN-075), never from a URL.
 
-**Callers.** Searched in the ten host clones (`vendor/hosts/*`), MyTask IMAS (the backend), every
-ATOM checkout in `vendor/submodules/*` and `vendor/atoms/*`, `thecore_code_extension` 3.15.1 and
-`thecore_devcontainer` (both in the backend's `vendor/external/`), and `thecore` (`samples/`,
-`docs/GUIDE.md`).
+**Callers** (updated for 3.24.0, #57).
 
-- Hosts: only MyTask IMAS (`Gemfile`, `:development`, `gem 'thecore_generators', '~> 3.2'`) and
-  mytask-default (`:development`, `"~> 3.2"`) bundle it, both at 3.20.0. mydeli-default,
-  mydeli-luxottica, myiot-default, myprint-default, mytrack-default, mywarehouse-bancolini,
-  mywarehouse-default, mywarehouse-depetro and mywarehouse-imas do not: there plain
-  `rails g model` is ActiveRecord's own.
+- Host apps bundle it in `:development` only, `gem "thecore_generators", "~> 3.24"` in a Workspace (an
+  older pin, e.g. `~> 3.2`, also takes 3.24; a lock below 3.24.0 looks for ATOMs in `vendor/submodules`:
+  `bundle update thecore_generators`). An app that doesn't bundle it has ActiveRecord's own
+  `rails g model`.
 - ATOMs: none depends on it (no gemspec or Gemfile names it); thecore_backend_commons and
   thecore_ui_rails_admin only mention it in comments (the Dummy app pieces it writes).
-- `thecore_code_extension`: `commands/addModel.js` and `addMigration.js` shell out to
-  `bundle install && rails g model|migration "<name>" <definition>[ --atom=NAME] --non-interactive`;
-  `addRootAction.js`, `addMemberAction.js`, `addCollectionAction.js` to
-  `rails g thecore:<kind>_action "<name>"[ --atom=NAME] --non-interactive`; `createATOM.js` to
-  `rails g thecore:atom "<name>" --non-interactive --summary="…" --description="…" --author="…" --email="…" --url="…"[ --with="a,b"]`;
-  `checkPractices.js` to `rails thecore:check_practices -- --json[ --atom=NAME][ --fix]`
-  (`execAllowNonZero`, parses the `violations` array: `file`, `message`, `severity`, `fixable`);
-  `createApp.js` to `THECORE_APP_TEMPLATE_NON_INTERACTIVE=1 THECORE_APP_TEMPLATE_RUN_INSTALLERS=true rails new . --database=postgresql --asset-pipeline=sprockets --skip-git -m <release/3 URL>`.
-  Every command except createApp first runs `libs/thecoreGeneratorsGuard.js`, which adds
-  `gem "thecore_generators", "~> 3.19"` to the host's development group when missing. Every
-  command treats a zero exit status as success.
-- `thecore_devcontainer`: `Dockerfile.dev` installs `rails ~> 8.1.4, >= 8.1.4.1`, the `rails` that
-  runs `rails new -m`; since 3.24.0 (#57) its Workspace tool `thecore-workspace add-app --new` /
-  `add-atom --new` runs the App template and `thecore-atom` from the gem the image pins.
-- `thecore`: `samples/` was the App template's and `thecore:atom`'s fetch source until 3.24.0
-  (#57: nothing is fetched since);
-  `samples/CLAUDE.md` and `docs/GUIDE.md` document `rails generate thecore:atom NAME` and the
-  template URL.
+- `thecore_devcontainer`: the dev image installs an exact version of this gem, with the rubocop and
+  rubocop-rails `RepoFiles::RUBOCOP_VERSION`/`RUBOCOP_RAILS_VERSION` name; its Workspace tool runs the App
+  template (`thecore-workspace add-app --new`: every `THECORE_APP_TEMPLATE_*` switch set, the licence
+  included) and `thecore-atom` (`add-atom --new`) from it.
+- `thecore_code_extension`: Create App and Create ATOM run `thecore-workspace`; the model, migration and
+  action commands run `bundle install && rails g model|migration|thecore:<kind>_action … [--atom=<atom>] --non-interactive`
+  in a host app's root; Check Practices runs `rails thecore:check_practices -- --json[ --atom=<atom>][ --fix]`
+  and parses the `violations` array (`file`, `message`, `severity`, `fixable`). Its guard adds
+  `gem "thecore_generators", "~> 3.24"` to the app's development group when missing. Every other command
+  treats a zero exit status as success.
+- The ATOM CI line runs `lib/thecore_generators/reloadable_extensions.rb` alone (GEN-073).
 
 **Probes.** Values below come from probes on 2026-12-13 against 3.20.0 with the bundle CI
 resolves (rails 8.1.4.1, thor 1.5.0, rubocop 1.93.0, rubocop-rails 2.38.0): `bin/rails generate`
 in scratch copies of the Dummy app (a host app shape with `bin/rails`), in-process
 `Generator.start` calls from a script booting the Dummy app, `Thecore::CheckPractices.run`
-read-only on MyTask IMAS and the ten host clones, `thecore:atom` end to end (in a destination with
+read-only on eleven host apps, `thecore:atom` end to end (in a destination with
 no `bin/rails`, and in the Dummy-app-shaped host), and `rails new -m` with the local template and
 `THECORE_SAMPLES_SOURCE` set to a `thecore` `samples/` checkout. Scratch files and the probe
 databases were removed afterwards. "Read only" marks a value taken from the code without a probe.
@@ -86,8 +76,7 @@ call `super` and add: ATOM placement (`Thecore::Generators::AtomAware`, `atom_aw
 (`model/templates/api_concern.rb.tt`, `rails_admin_concern.rb.tt`) and, after
 `create_migration_file`, [Association wiring](#association-wiring). `TtyDetection`
 (`tty_detection.rb`) is shared with the ATOM generator. Callers: the extension's `addModel.js` /
-`addMigration.js` (always `--non-interactive`, `--atom=NAME` in ATOM context), developers in MyTask
-IMAS and mytask-default.
+`addMigration.js` (always `--non-interactive`, `--atom=NAME` in ATOM context), developers in a host app.
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
@@ -103,6 +92,7 @@ IMAS and mytask-default.
 | GEN-010 | security | confirmed | `test/generators/thecore/cli_options_test.rb` |
 | GEN-011 | data integrity | confirmed | `test/generators/thecore/workspace_context_test.rb` |
 | GEN-074 | host contract | confirmed | `test/generators/thecore/workspace_layout_test.rb` |
+| GEN-079 | host contract | confirmed | `test/generators/thecore/workspace_layout_test.rb`, `cli_options_test.rb` |
 | GEN-012 | other | confirmed | `test/generators/thecore/generator_hook_test.rb` |
 | GEN-013 | other | confirmed | `test/generators/thecore/migration_generator_test.rb` |
 | GEN-014 | host contract | confirmed | `test/generators/thecore/cli_options_test.rb` |
@@ -165,7 +155,8 @@ no gemspec, when `bin/rails g model Thing2 --atom=nogem` (or `g migration`), the
 `No ATOM named 'nogem' found at <ws>/atoms/nogem (expected a nogem.gemspec or nogem.gemspec inside it).`,
 writes nothing and exits 1; run from inside `<ws>/atoms/nogem` without `--atom`, it prints
 `<ws>/atoms/nogem is under the Workspace's atoms/ but has no gemspec - not a valid Thecore ATOM.`,
-writes nothing, exit 1. Fixed in 3.21.0 (#32): before it, every guard error exited 0.
+writes nothing, exit 1. The first message ends with `No ATOM worktree at <ws>/worktrees/nogem either.`
+(GEN-079). Fixed in 3.21.0 (#32): before it, every guard error exited 0.
 
 **GEN-010 --atom takes only a plain ATOM name.** Given the same app, when `bin/rails g model Thing3
 --atom=../outside` (even with `<ws>/outside/outside.gemspec` there), then it prints
@@ -184,6 +175,14 @@ ignored and files stay under `app_root`; a working-directory ATOM equal to `app_
 other app root has none. Given an app outside a Workspace, when `--atom=sample_atom`, then it aborts
 with `No ATOM named 'sample_atom': <app> is not a host app of a Thecore Workspace (<workspace>/apps/<app> or <workspace>/worktrees/<name>), so there is no atoms/ folder.`
 New in 3.24.0 (#57): before it, ATOMs were `<app>/vendor/submodules/<atom>`.
+
+**GEN-079 An ATOM's worktree is a target too.** Given `<ws>/worktrees/my_atom-42/` (a git worktree of the
+ATOM, named after its ticket) with one gemspec, `my_atom.gemspec`, and no `config/application.rb`, when
+`--atom=my_atom-42` (and no valid `<ws>/atoms/my_atom-42`), or when the working directory is inside it, then
+the files land there, not in `<ws>/atoms/my_atom`. The gem's name comes from the gemspec, not the folder:
+an inverse association is registered in `my_atom.model_concerns`, and a target model is looked up in the
+worktree before the `atoms/` checkout. An app's worktree is never an ATOM. Worktrees are targets only when
+named or entered: `all_atom_dirs` and check_practices' default scan never list them. New in 3.24.0 (#57).
 
 **GEN-012 Everything else is ActiveRecord's.** Given any attribute syntax ActiveRecord accepts,
 then the model, migration and test contents are ActiveRecord's own unchanged templates (the hook
@@ -277,7 +276,8 @@ followed by one hint: `Add a gem dependency in this ATOM's gemspec, e.g.: spec.a
 Fixed in 3.21.0 (#35): before it, a target found nowhere was wired with no status line.
 
 **GEN-021 Where the target is looked up.** Given `model_root_for(class_name: "Foo", app_root:)`,
-then it returns the app root when `app/models/foo.rb` exists there, else the first valid ATOM
+then it returns the app root when `app/models/foo.rb` exists there, else the ATOM being generated into
+(`atom_dir:`, GEN-079) when it exists there, else the first valid ATOM
 (alphabetically) whose `app/models/foo.rb` exists, else `nil`.
 
 **GEN-022 Registration at boot and after every reload.** Given a wired reference, then the concern is
@@ -415,7 +415,7 @@ subscribes once to `ActivityLogChannel` through `App.cable`, and reads the URL f
 (existing generated files are not touched).
 
 **GEN-035 Actions only in ATOMs that bring RailsAdmin.** Given an ATOM whose gemspec depends neither
-on `thecore_ui_rails_admin` nor on a gem the host's `Gemfile.lock` resolves to it, when
+on `thecore_ui_rails_admin` nor on a gem the host's lock (GEN-055's) resolves to it, when
 `thecore:root_action ping --atom=plain_atom` (or member/collection), then it prints
 `plain_atom doesn't depend on thecore_ui_rails_admin, which a RailsAdmin action needs at boot (RailsAdmin and the asset pipeline): add \`spec.add_dependency "thecore_ui_rails_admin"\` to <atom>/plain_atom.gemspec (or create the ATOM with --with=thecore_ui_rails_admin) first.`,
 writes nothing and exits 1. A direct dependency, or one through another gem in the host lockfile
@@ -455,9 +455,9 @@ moves to the Workspace; developers.
 | GEN-044 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
 | GEN-045 | security | confirmed | `test/generators/thecore/atom_generator_test.rb` |
 | GEN-046 | security | confirmed | `test/generators/thecore/atom_generator_test.rb` |
-| GEN-047 | security | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-047 | security | confirmed | `test/generators/thecore/atom_generator_test.rb`, `line_rubocop_test.rb` |
 | GEN-048 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
-| GEN-049 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
+| GEN-049 | other | confirmed | `test/generators/thecore/atom_generator_test.rb`, `line_rubocop_test.rb` |
 | GEN-050 | external integrations | confirmed | `test/generators/thecore/atom_generator_test.rb` |
 | GEN-051 | security | confirmed | `test/generators/thecore/atom_generator_test.rb` |
 | GEN-052 | host contract | confirmed | `test/generators/thecore/atom_generator_test.rb` |
@@ -564,8 +564,8 @@ or `publish-target: https://gems.example.com/` and `RUBYGEMS_AUTH_TOKEN: ${{ sec
 Given `--forge=gitlab`, then only `.gitlab-ci.yml`, including
 `https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml` and
 `…/ci/gitlab/atom-ci.yml` with `ATOM_CI_PUBLISH_TARGET` `rubygems` or `https://gems.example.com/` and
-`ATOM_CI_LICENCE_GATE: blocking`. Either way `.coverage-floor.yml` is `line: 70`, `branch: 80`
-(below the 71.42% line / 100% branch a fresh ATOM measures). Since 3.24.0 (#57): one forge, the
+`ATOM_CI_LICENCE_GATE: blocking`. Either way `.coverage-floor.yml` is `line: 71`, `branch: 100`: what a
+fresh ATOM measures on the line (71.42% line, 100% branch), rounded down. Since 3.24.0 (#57): one forge, the
 licence gate blocking, the coverage floor; before it both callers, the gate report-only.
 
 **GEN-047 Lint and ignore files.** Given a successful run, then `.rubocop.yml` inherits
@@ -574,7 +574,8 @@ licence gate blocking, the coverage floor; before it both callers, the gate repo
 `Gemfile.lock`, `/Gemfile.workspace`, `/Gemfile.workspace.lock` (since 3.24.0), `.rubocop-https*`,
 `/.atom-ci/`, `Gemfile.atom-ci*`, `/sbom/`, `/licences/`, `/security-reports/`, `/coverage/`, `/.bundle/`, `/pkg/`, `*.gem`, `/tmp/`, `/log/*.log`, `/test/dummy/db/*.sqlite3`,
 `/test/dummy/log/*.log`, `/test/dummy/storage/`, `/test/dummy/tmp/`, `/.env*` and
-`/test/dummy/config/*.key`. Fixed in 3.21.0 (#43): before it, no `.env*` or `*.key` entry.
+`/test/dummy/config/*.key`. The gem's copy of the line's base (`repo_files/line_rubocop.yml`, GEN-049)
+has the same content as the line's. Fixed in 3.21.0 (#43): before it, no `.env*` or `*.key` entry.
 
 **GEN-048 Free text in generated Ruby is written as given.** Given `--summary='Sum \0 with "q" #{x}'`,
 then `lib/<name>.rb` gets the comment `# Sum \0 with "q" #{x}` above `module <ClassName>`
@@ -583,23 +584,27 @@ the author goes into `MIT-LICENSE` the same way. Fixed in 3.21.0 (#42): before i
 `gsub_file` replacement string, so `\0` became the matched `module <ClassName>`.
 
 **GEN-049 Lint autocorrect with rubocop from the bundle or the installed gems.** Given `rubocop` and
-`rubocop-rails` in the running bundle, then `BUNDLE_GEMFILE=<running Gemfile> bundle exec rubocop -A --format quiet`
-runs in the ATOM; else, given both installed, `env -u BUNDLE_GEMFILE -u RUBYOPT <ruby> <rubocop 1.93.0, or the newest> -A --format quiet`.
-When it does not finish clean (offences left, or the line's base could not be downloaded) it prints
-the yellow `lint` status `rubocop did not finish clean in <name> (offences left, or the ATOM CI line's base could not be downloaded): run \`rubocop -A\` there before the first push (the ATOM CI line lints every push)`;
+`rubocop-rails` in the running bundle, then `BUNDLE_GEMFILE=<running Gemfile> bundle exec rubocop -A --format quiet --config <tmp>.yml`
+runs in the ATOM; else, given both installed, `env -u BUNDLE_GEMFILE -u RUBYOPT <ruby> <rubocop 1.93.0, or the newest> -A --format quiet --config <tmp>.yml`.
+That temporary config is the ATOM's `.rubocop.yml` with the line's base read from the gem's copy instead
+of its URL (since 3.24.0): nothing is downloaded. When offences are left it prints the yellow `lint`
+status `rubocop left offences in <name>: fix them before the first push (the ATOM CI line lints every push)`;
 without them `rubocop and rubocop-rails are not installed: run \`rubocop -A\` in <name> before the first push (the ATOM CI line lints every push)`.
 
 **GEN-050 CLAUDE.md from the gem.** Given a successful run, then `CLAUDE.md` is
 `RepoFiles.atom_claude_md`: `# CLAUDE.md — <name>`, the summary, the release line `release/3`, the
-pointer to the Workspace's working rules, the commands (`bundle install`, `(cd test/dummy && bin/rails
-db:prepare)`, `bundle exec rake test`, `bundle exec rubocop`), the CI caller and where the gem
+pointer to the Workspace's working rules, the commands (`bundle install`, GEN-051's two test commands, `rubocop`, which the ATOM's own bundle
+doesn't have), the CI caller and where the gem
 publishes, and a `Peculiarities` placeholder. Nothing is fetched. Since 3.24.0 (#57): before it, it
 was fetched from thecore's `samples/ATOM_CLAUDE.md`.
 
 **GEN-051 Free text and next steps, no repository.** Given `--author='A \1 "B"' --email=a@b`, then
 the author is written as given (GEN-045, GEN-048), no git repository is created and the yellow
 `next_steps` status says `<name> is in <path>, content only: no git repository, no remote, no app uses it yet.`,
-the test commands and `an app uses it as gem "<name>", "~> <major.minor>"` (inside the private
+the test commands, the same as its CLAUDE.md's (`bundle install`,
+`(cd test/dummy && env -u DATABASE_URL RAILS_ENV=test bin/rails db:create)`,
+`env -u DATABASE_URL bundle exec rake test`: as the line's test job, they create and use `<name>_test` on
+the `PG*` server also with a `DATABASE_URL` in the shell, #55) and `an app uses it as gem "<name>", "~> <major.minor>"` (inside the private
 `source` block when `--gem-host` is set). Since 3.24.0 (#57): before it, `git init -b release/3` and
 an initial commit by the author.
 
@@ -622,9 +627,9 @@ New in 3.24.0 (#57).
 
 **GEN-076 Generating needs no network.** Given every TCP connection refused for the generating process
 and every process it starts, when `thecore-atom` or `rails new --skip-bundle -m app_template.rb`
-(installers declined) runs, then it succeeds and writes every file: nothing is fetched, everything
-ships in the gem. rubocop's download of the line's base, the one optional access, fails into
-GEN-049's status. New in 3.24.0 (#57).
+(installers declined) runs, then it succeeds and writes every file, with no connection even attempted: everything ships in the gem,
+the line's rubocop base for the autocorrect included, so the repo is lint-clean offline too (an app's
+autocorrect runs after its bundle, GEN-070). New in 3.24.0 (#57).
 
 ## check_practices
 
@@ -635,13 +640,13 @@ GEN-049's status. New in 3.24.0 (#57).
 root (Scaffold Files, Models, Reloadable classes, Actions); `--fix` runs each fixable violation's lambda, which goes
 through the action generators' own templates and `CompanionFiles` helpers, then re-scans. Callers:
 the extension's `checkPractices.js` (`--json`, `--atom`, `--fix`, `execAllowNonZero`); no host
-CI or rake task runs it. Probed in-process in a scratch app and read-only on MyTask IMAS and the
-ten host clones (`Thecore::CheckPractices.run(app_root:)`, no `--fix`).
+CI or rake task runs it. Probed in-process in a scratch app and read-only on eleven
+host apps (`Thecore::CheckPractices.run(app_root:)`, no `--fix`).
 
 | id | risk | status | test |
 | --- | --- | --- | --- |
 | GEN-054 | host contract | confirmed | `test/tasks/check_practices_task_test.rb` |
-| GEN-055 | host contract | confirmed | `test/tasks/check_practices_task_test.rb` |
+| GEN-055 | host contract | confirmed | `test/tasks/check_practices_task_test.rb`, `test/generators/thecore/host_bundle_test.rb` |
 | GEN-056 | other | confirmed | `test/tasks/check_practices_checks_test.rb` |
 | GEN-057 | other | confirmed | `test/tasks/check_practices_checks_test.rb` |
 | GEN-058 | other | confirmed | `test/tasks/check_practices_actions_test.rb` |
@@ -659,9 +664,11 @@ and exits 1 when at least one is an error, 0 when all are warnings; with none it
 (`line` is 0 except for GEN-072). Flags must follow `--`; an unknown flag raises `OptionParser::InvalidOption`
 (read only). Fixed in 3.21.0 (#45): before it, warnings alone exited 1.
 
-**GEN-055 Scope.** Given no `--atom`, then the host root and every valid ATOM of its Thecore
-Workspace's `atoms/` (alphabetically, none outside a Workspace) are scanned; `--atom=NAME` scans only
-that ATOM; an unknown name aborts with `No ATOM named 'nope' found at <ws>/atoms/nope (expected a nope.gemspec or nope.gemspec inside it).`,
+**GEN-055 Scope.** Given no `--atom`, then the host root and the ATOMs of its Thecore Workspace's
+`atoms/` that the app's bundle uses, directly or through another gem, are scanned (alphabetically, none
+outside a Workspace): the ones whose gem name is in `Gemfile.workspace.lock` while `thecore-workspace
+link` has an ATOM linked, else in `Gemfile.lock` (without a lock, the host root alone). The Workspace's other
+ATOMs are other apps'. `--atom=NAME` scans only that ATOM or ATOM worktree (GEN-079), bundled or not; an unknown name aborts with `No ATOM named 'nope' found at <ws>/atoms/nope (expected a nope.gemspec or nope.gemspec inside it).`,
 exit 1. ATOMs bundled from a gem server are not scanned.
 
 **GEN-056 Scaffold Files, only with actions.** Given a root with at least one action file, then a
@@ -708,15 +715,10 @@ once, without a collision prompt; an existing file is never overwritten.
 
 **GEN-061 The audit flags real breakage.** Given an ATOM with models and no actions (no scaffold
 files) and a host action whose companions were written by hand, then the scan reports no error for
-them (exit 0). On the release/3 checkouts of 2026-12-13 (read only) the scan reports MyTask IMAS
-10 errors and 10 warnings (errors: `missing_companion_js` 4, `missing_companion_scss` 4,
-`missing_companion_view` 1, `missing_action_require_line` 1), mydeli-default 7/5, mydeli-luxottica
-4/3, myiot-default 2/3, myprint-default 0/0, mytask-default 5/4, mytrack-default 34/26,
-mywarehouse-bancolini 34/27, mywarehouse-default 34/26, mywarehouse-depetro 29/20, mywarehouse-imas
-0/0: the remaining errors are missing JS/SCSS companions (fixable), missing require lines and one
-missing `assets.rb` in a root with actions. Fixed in 3.21.0 (#44): before it, MyTask IMAS had 33
-violations, mytrack-default 73, mywarehouse-default 87, most from ATOMs without actions
-(model_driven_api in every host) and hand-written companions.
+them (exit 0). On the release/3 checkouts of eleven host apps of 2026-12-13 (read only) the remaining
+errors are missing JS/SCSS companions (fixable), missing require lines and one missing `assets.rb` in a
+root with actions; two hosts have none. Fixed in 3.21.0 (#44): before it, most violations came from
+ATOMs without actions (model_driven_api in every host) and hand-written companions.
 
 **GEN-072 Reloadable classes.** Given a Ruby file under a root's `app/`, `config/` or `lib/` (not a
 generator's `templates/`) with a block passed to `config.after_initialize` or to
@@ -798,8 +800,8 @@ written). No `solid_cache`, `solid_queue`, `solid_cable`, `kamal` or `thruster` 
 **GEN-065 The files of a new repo, from the gem.** Given the same run, then it writes, from
 `RepoFiles` and never fetched: `CLAUDE.md` (`RepoFiles.app_claude_md`: what the app is, its commands,
 its CI on the line, its licence, TODO placeholders; the working rules are the Workspace's),
-`config/database.yml` (GEN-078), the CI of the forge (GEN-077), `.coverage-floor.yml` (`line: 70`,
-`branch: 80`), `.rubocop.yml` (inherits the line's `ci/rubocop.yml`, Devise's initializer excluded
+`config/database.yml` (GEN-078), the CI of the forge (GEN-077), `.coverage-floor.yml` (`line: 100`,
+`branch: 100`, what a new app measures in CI), `.rubocop.yml` (inherits the line's `ci/rubocop.yml`, Devise's initializer excluded
 from `Layout/LineLength`), `.rubocop` (`--ignore-parent-exclusion`), `version` (`0.1.0`),
 `test/integration/health_check_test.rb` (`get rails_health_check_path`, success) and, when the
 licence is `MIT`, `MIT-LICENSE` (`Copyright <year> the <folder> authors`). It writes none of
@@ -829,11 +831,15 @@ then its test database is `<base>_test` and its development one `<base>_dev`, ne
 with `RUN_INSTALLERS=please`, `THECORE_APP_TEMPLATE_RUN_INSTALLERS must be "true" or "false", got "please".`;
 with no `THECORE_APP_TEMPLATE_FORGE`, `THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_FORGE is not -- set it to "github" or "gitlab" to say which forge's CI the app gets.`;
 with `FORGE=bitbucket` (also interactively), `THECORE_APP_TEMPLATE_FORGE must be one of github, gitlab, got "bitbucket".`;
-with `THECORE_APP_TEMPLATE_LICENCE` not an SPDX id or expression,
-`THECORE_APP_TEMPLATE_LICENCE must be an SPDX licence id or expression, got "<value>".` (unset: `MIT`);
-each exits 1. `true`/`false` and `github`/`gitlab` (any case, stripped) decide without a prompt.
+with no `THECORE_APP_TEMPLATE_LICENCE`, `THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_LICENCE is not -- set it to the SPDX id of the app's licence (e.g. "MIT" for a public app) or to "proprietary".`
+(never a silent MIT); with one that is not usable (also interactively),
+`THECORE_APP_TEMPLATE_LICENCE must be an SPDX licence id or expression, or "proprietary", got "<value>".`;
+each exits 1. `true`/`false` and `github`/`gitlab` (any case, stripped) decide without a prompt; a licence is an SPDX id or expression as written, `mit` (any
+case) is `MIT` and `proprietary` (any case) is `LicenseRef-Bancolini-Proprietary`, the licence `thecore:atom`
+gives an ATOM on a private gem server.
 Interactively, an unset switch is asked: `Run \`bundle install\` and the standard installer generators (…) now? (y/n)`,
-then `Which forge will host this app (its CI is written for it)? [github, gitlab]`. Every check and
+then `Which forge will host this app (its CI is written for it)? [github, gitlab]`, then `Which licence does this app have (an SPDX id such as MIT, or proprietary)?`
+until the answer is usable. Every check and
 question comes before any write: an abort leaves `rails new`'s skeleton as Rails wrote it (its
 `propshaft` line and `Dockerfile`, no Thecore gem, no `CLAUDE.md`). Fixed in 3.21.0 (#47): before it,
 the abort came after the Gemfile edits; forge and licence since 3.24.0 (#57).
@@ -845,7 +851,7 @@ then `rails_admin:install app --asset=sprockets`, `active_storage:install`, `act
 `bundle install`, `action_mailbox:install`, `erd:install`, `thecore_backend_commons:install`,
 `thecore_background_jobs:install` (the opt-in S3 test, `THECORE_REAL_INSTALL=1`, runs it). After the
 bundle (Rails' own or the chain's) it runs `bundle lock --add-checksums` (aborting on failure: the
-line's SBOM reads the checksums) and `rubocop -A --format quiet`, with a yellow `lint` status when
+line's SBOM reads the checksums) and `rubocop -A` on the gem's copy of the line's base (GEN-049), with a yellow `lint` status when
 offences remain (since 3.24.0, #57).
 
 **GEN-071 Workers from the environment.** Given a new app, then its `config/puma.rb` has no `workers`
