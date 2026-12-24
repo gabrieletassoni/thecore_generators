@@ -113,7 +113,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     invoke_task("--fix")
 
     content = File.read(File.join(DUMMY_ROOT, "config/initializers/after_initialize.rb"))
-    assert_match(/require Rails\.root\.join\('config', 'root_actions', 'my_action'\)\.to_s/, content)
+    assert_match(%r{require Rails\.root\.join\('config/root_actions/my_action'\)\.to_s}, content)
   end
 
   test "GEN-058 reports and fixes a missing locale entry for an action, across every existing *.yml" do

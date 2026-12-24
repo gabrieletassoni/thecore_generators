@@ -63,7 +63,7 @@ module Thecore
 
           # Concerns on models, at boot and after every development code reload (thecore ADR 0020).
           # Keep it the last initializer: the ones declared after it would wait for it too.
-          initializer "#{name}.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+          initializer '#{name}.model_concerns', after: 'thecore_backend_commons.default_modules' do |app|
             app.config.to_prepare do
               #{registration}
             end

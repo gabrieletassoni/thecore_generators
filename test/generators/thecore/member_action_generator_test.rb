@@ -14,9 +14,9 @@ class Thecore::Generators::MemberActionGeneratorTest < Rails::Generators::TestCa
     run_generator ["my_action"]
 
     assert_file "config/member_actions/my_action.rb" do |content|
-      assert_match(/RailsAdmin::Config::Actions\.add_action "my_action", :base, :member/, content)
-      assert_match(/http_methods \[:get, :patch\]/, content)
-      assert_match(/message: "Hello from my_action"/, content)
+      assert_match(/RailsAdmin::Config::Actions\.add_action 'my_action', :base, :member/, content)
+      assert_match(/http_methods %i\[get patch\]/, content)
+      assert_match(/message: 'Hello from my_action'/, content)
     end
     assert_no_file "lib/member_actions/my_action.rb"
 
@@ -31,7 +31,7 @@ class Thecore::Generators::MemberActionGeneratorTest < Rails::Generators::TestCa
     assert_file "app/assets/stylesheets/rails_admin/actions/my_action.scss", /#my_action-response/
 
     assert_file "config/initializers/after_initialize.rb" do |content|
-      assert_match(/require Rails\.root\.join\('config', 'member_actions', 'my_action'\)\.to_s/, content)
+      assert_match(/require Rails\.root\.join\('config\/member_actions\/my_action'\)\.to_s/, content)
     end
     assert_file "config/initializers/assets.rb" do |content|
       assert_match(/rails_admin\/actions\/my_action\.js rails_admin\/actions\/my_action\.css/, content)
@@ -82,7 +82,7 @@ class Thecore::Generators::MemberActionGeneratorTest < Rails::Generators::TestCa
     run_generator ["my_action"]
 
     assert_file "config/initializers/after_initialize.rb" do |content|
-      assert_equal 1, content.scan("require Rails.root.join('config', 'member_actions', 'my_action').to_s").size
+      assert_equal 1, content.scan("require Rails.root.join('config/member_actions/my_action').to_s").size
     end
     assert_file "config/initializers/assets.rb" do |content|
       assert_equal 1, content.scan("rails_admin/actions/my_action.js rails_admin/actions/my_action.css").size

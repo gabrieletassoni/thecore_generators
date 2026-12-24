@@ -321,6 +321,8 @@ unless File.read(File.join(destination_root, ".gitignore")).match?(%r{^/config/m
   append_to_file ".gitignore", "\n# Ignore master key for decrypting credentials and more.\n/config/master.key\n"
 end
 append_to_file ".gitignore", "\n#{repo_files.gitignore_block}"
+# erd:install's rake task draws the entity-relationship diagram (erd.mmd) again at every db:migrate.
+append_to_file ".gitignore", "# rails-erd: the diagram every db:migrate writes in development\n/erd.*\n"
 
 # --- Standard installer chain ------------------------------------------------
 # Needs the gems added above actually bundled and installable, i.e. real network

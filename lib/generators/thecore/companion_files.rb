@@ -1,4 +1,5 @@
 require "yaml"
+require "generators/thecore/action_companion"
 require "generators/thecore/locale_files"
 
 module Thecore
@@ -24,19 +25,19 @@ module Thecore
     # already-shipped Phase 1 code for this ticket.
     module CompanionFiles
       AFTER_INITIALIZE_TEMPLATE = <<~RUBY.freeze
+        # frozen_string_literal: true
+
         Rails.application.configure do
-            config.after_initialize do
-            end
+          config.after_initialize do
+          end
         end
       RUBY
 
       ASSETS_TEMPLATE = <<~RUBY.freeze
-        # PLEASE, uncomment if needed.
-        # For Example: in the case there's a root action called tcp_debug, add the following lines to include css and javascripts for auto loading:
-        # Rails.application.config.assets.precompile += %w(
-        #   main_tcp_debug.js
-        #   main_tcp_debug.css
-        # )
+        # frozen_string_literal: true
+
+        # The JavaScript and CSS of the RailsAdmin actions, precompiled on their own: each action's view links
+        # its pair.
       RUBY
 
       private
@@ -74,11 +75,18 @@ module Thecore
         create_file(path, AFTER_INITIALIZE_TEMPLATE) unless File.exist?(full_path)
 
         content = File.read(full_path)
-        if content.include?(require_line)
+        if ActionCompanion.required?(content, require_line)
           say_status :skip, "#{path} already requires it", :blue
         else
-          insert_into_file(path, "        #{require_line}\n", after: /config\.after_initialize do\n/)
+          insert_into_file(path, "#{after_initialize_indent(content)}#{require_line}\n",
+                           after: /config\.after_initialize do\n/)
         end
+      end
+
+      # One level deeper than the block, in the file's own step (4 spaces before 3.24.0).
+      def after_initialize_indent(content)
+        indent = content[/^( *)\S*config\.after_initialize do\n/, 1].to_s
+        indent.empty? ? "  " : indent * 2
       end
 
       # Ensures config/initializers/assets.rb exists (creating it from the
@@ -91,7 +99,7 @@ module Thecore
         create_file(path, ASSETS_TEMPLATE) unless File.exist?(full_path)
 
         content = File.read(full_path)
-        if content.include?(precompile_line)
+        if precompile_line.scan(/rails_admin\S+\.(?:js|css)/).all? { |file| content.include?(file) }
           say_status :skip, "#{path} already has the precompile line", :blue
         else
           append_to_file(path, "\n#{precompile_line}\n")

@@ -52,6 +52,20 @@ links.
   one of them, in the file (`module ConcernVehicle` → `module VehicleRegistryConcernVehicle`) and in its
   registration (`Vehicle.include ConcernVehicle`, in the `model_concerns` initializer of
   `config/application.rb` or of the ATOM's engine, or in `after_initialize.rb`).
+- **Fixtures**: `rails generate model Stop vehicle:references`, where no fixture of the app defines the
+  vehicles `one` and `two` (typically `Vehicle` is an ATOM's), writes the stops' records commented out, naming
+  the file they need first, instead of records whose missing reference made the app's whole suite fail with
+  "Foreign key violations found in your fixture data" (GEN-085).
+- **Generated Ruby files pass the line's rubocop as they are**, with no `rubocop -A`: the actions have no empty
+  `else`, models and concerns are commented and nested, `after_initialize.rb` and `assets.rb` have the line's
+  form (GEN-084). A re-run after `rubocop -A` no longer duplicates the `require` and precompile lines, and
+  `check_practices` no longer reports such a `require` missing (GEN-030).
+- **`thecore-atom --lockfile`** reads a lock with a PATH block (a gem used by path); it stopped with
+  `Bundler::GemfileNotFound` (GEN-039).
+- **App template**: `.gitignore` lists `/erd.*`, the diagram every `db:migrate` writes in development
+  (GEN-066). In an existing app, add the line by hand.
+- **README**: the hand-written `Api::ModelName` example closed `smart_merge`'s parenthesis too early, and
+  raised an `ArgumentError`.
 
 ## 3.23.0
 
