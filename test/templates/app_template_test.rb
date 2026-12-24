@@ -37,7 +37,7 @@ class AppTemplateTest < ActiveSupport::TestCase
   FORBIDDEN = %w[.devcontainer .thecore-template-version vendor/submodules vendor/external .github/dependabot.yml
                  .github/workflows/security.yml bin/ci config/ci.rb Dockerfile bin/docker-entrypoint AGENTS.md].freeze
 
-  test "GEN-062, GEN-063, GEN-064, GEN-065, GEN-066, GEN-067, GEN-071, GEN-076, GEN-077 rails new -m writes a Thecore app " \
+  test "GEN-062, GEN-063, GEN-064, GEN-065, GEN-066, GEN-067, GEN-071, GEN-076, GEN-077, GEN-080 rails new -m writes a Thecore app " \
        "with the GitHub CI of the line, offline" do
     Dir.mktmpdir do |dir|
       app_path = File.join(dir, "sample_app")
@@ -125,7 +125,7 @@ class AppTemplateTest < ActiveSupport::TestCase
   # own Gemfile). Nothing runs with
   # DATABASE_URL, which in the devcontainer names the host app's development database.
   if ENV["THECORE_REAL_INSTALL"] == "1"
-    test "GEN-070 with installers the app migrates, passes its tests and eager-loads" do
+    test "GEN-070, GEN-080 with installers the app migrates, passes its tests and eager-loads" do
       Dir.mktmpdir do |dir|
         app_path = File.join(dir, "thecore_s3_app")
         env = {
@@ -155,6 +155,9 @@ class AppTemplateTest < ActiveSupport::TestCase
           output = run.call("bin/rails", "test", chdir: app_path, extra: test_env)
           # The template's health check test: the app boots with every Thecore engine.
           assert_match(/[1-9]\d* runs, \d+ assertions, 0 failures, 0 errors/, output)
+          # GEN-080: rails_admin:install lists sassc-rails again, and no installer leaves a duplicate.
+          assert_every_gem_once(app_path)
+          assert_no_match(/more than once/, run.call("bundle", "check", chdir: app_path))
           # After the bundle: the lock carries every gem's checksum (the line's SBOM reads them) and
           # rubocop autocorrected Rails' and the installers' files to the line's cops.
           assert_match(/^CHECKSUMS$/, File.read(File.join(app_path, "Gemfile.lock")))
@@ -441,6 +444,8 @@ class AppTemplateTest < ActiveSupport::TestCase
     refute_match(/^gem ["']propshaft["']/, gemfile)
     refute_match(/rubocop-rails-omakase|Omakase/, gemfile, "expected the line's cops, not Rails' omakase style")
 
+    assert_every_gem_once(app_path)
+
     dsl = Bundler::Dsl.new
     dsl.eval_gemfile(File.join(app_path, "Gemfile"))
     deps = dsl.dependencies.index_by(&:name)
@@ -470,6 +475,12 @@ class AppTemplateTest < ActiveSupport::TestCase
       assert_match(/^\s*#\s*gem ["']#{Regexp.escape(gem_name)}["'].*#.+/, gemfile,
         "expected `#{gem_name}` listed commented-out with a purpose comment")
     end
+  end
+
+  # GEN-080: a gem listed twice makes Bundler warn at every command.
+  def assert_every_gem_once(app_path)
+    names = File.read(File.join(app_path, "Gemfile")).scan(/^\s*gem ["']([^"']+)["']/).flatten
+    assert_equal names.uniq, names, "expected every gem listed once in the Gemfile"
   end
 
   # GEN-064: what the Thecore engines need before anything can boot the app.

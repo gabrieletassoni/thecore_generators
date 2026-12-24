@@ -34,6 +34,27 @@ module Thecore
         [config.dig('development', 'database'), config.dig('test', 'database')]
       end
 
+      test 'GEN-080 a gem line an installer repeats is dropped, whatever its quotes' do
+        gemfile = %(gem "rails", "~> 8.1.4"\ngem "sassc-rails"\n\ngroup :test do\n  gem "capybara"\nend\n)
+
+        assert_equal gemfile, RepoFiles.without_repeated_gems(%(#{gemfile}gem 'sassc-rails'\ngem "sassc-rails"\n))
+        assert_equal gemfile, RepoFiles.without_repeated_gems(gemfile)
+      end
+
+      test 'GEN-080 a gem line with other options, in a group or commented out is kept' do
+        gemfile = %(gem "a"\ngem "a", "~> 1.0"\n# gem "a"\n# gem "a"\ngroup :test do\n  gem "a"\nend\n)
+
+        assert_equal gemfile, RepoFiles.without_repeated_gems(gemfile)
+      end
+
+      test 'GEN-050 an ATOM\'s CLAUDE.md lints with the installed rubocop, which its bundle doesn\'t have' do
+        content = RepoFiles.atom_claude_md(gem_name: 'my_atom', summary: 'My ATOM', forge: 'github',
+                                           gem_host: 'rubygems.org')
+
+        assert_match(/^rubocop +# .*installed.*not in this bundle/, content)
+        assert_no_match(/bundle exec rubocop/, content)
+      end
+
       test 'GEN-078 the databases are named after the folder under apps/, atoms/ or worktrees/, dashes underscored' do
         assert_equal %w[my_app_dev my_app_test], databases(File.join(@tmp, 'ws', 'apps', 'my-app'))
         assert_equal %w[my_atom_dev my_atom_test], databases(File.join(@tmp, 'ws', 'atoms', 'my_atom', 'test', 'dummy'))

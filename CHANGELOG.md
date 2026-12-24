@@ -21,13 +21,15 @@ links.
   expression or `proprietary`, required non-interactively and asked otherwise; `MIT` adds `MIT-LICENSE`) and a health check test. ATOMs are pinned `~> MAJOR.MINOR` (the line's pins
   job, thecore#54), rubocop and rubocop-rails at the line's versions, `image_processing ~> 2.3`
   (GHSA-jm85-wxjw-3vv5, GHSA-v99p-m5vm-fqqc). After the bundle: `bundle lock --add-checksums` and
-  an offline `rubocop -A`. Run it from the installed gem: `-m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"`.
+  an offline `rubocop -A`. `sassc-rails`, which `rails_admin:install` appends again, is listed once, so
+  Bundler no longer warns (GEN-080). Run it from the installed gem: `-m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"`.
 - **`thecore:atom` / `thecore-atom`**: the new `thecore-atom` executable creates the ATOM in `./NAME`
   outside any app (from a Rails app it refuses); no git repository, no host Gemfile entry. `--forge`
   (`github` or `gitlab`, required non-interactively) chooses the one CI caller written, now with the
   licence gate blocking and a `.coverage-floor.yml` (what a fresh ATOM measures, as an app's is what a fresh
   app measures); the Dummy app gets the standard `database.yml`
-  instead of the `DATABASE_URL` rewrite in `boot.rb`; `CLAUDE.md` is the gem's slim one; `--with`
+  instead of the `DATABASE_URL` rewrite in `boot.rb`; `CLAUDE.md` is the gem's slim one, which lints
+  with the installed `rubocop` (it isn't in the ATOM's bundle, GEN-050); `--with`
   reads the host's versions from `--lockfile` (default `Gemfile.lock`); `rails plugin new` runs with
   `--skip-bundle`; the printed test commands ignore a `DATABASE_URL`, as the line does (GEN-036..GEN-053,
   GEN-075).
