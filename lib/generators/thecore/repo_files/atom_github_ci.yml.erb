@@ -23,5 +23,12 @@ jobs:
     with:
       publish-target: <%= target %>
       licence-gate: blocking
+<% if rubygems -%>
+    # No secrets: the line publishes through RubyGems trusted publishing. Before the first release,
+    # register a pending trusted publisher for <%= gem_name %> (workflow repository <%= LINE_REPO %>, workflow
+    # file atom-ci.yml, no environment) and add rubygems-owner: "<ID>" under with:, the ID of your account
+    # on its page, https://rubygems.org/profile/oidc/pending_trusted_publishers.
+<% else -%>
     secrets:
-      RUBYGEMS_AUTH_TOKEN: ${{ secrets.<%= secret %> }}
+      RUBYGEMS_AUTH_TOKEN: ${{ secrets.GEMS_REPO_CREDENTIALS }}
+<% end -%>

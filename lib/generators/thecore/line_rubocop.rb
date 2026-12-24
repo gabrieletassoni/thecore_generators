@@ -22,7 +22,7 @@ module Thecore
       end
 
       # The line's base, inherited by URL (thecore ADR 0011). ATOMs also disable Gemspec/RequireMFA: the
-      # line publishes with an API key.
+      # line pushes to a private gem server with its API key.
       def config(kind, base: "#{RepoFiles::ATOM_CI_RAW}/ci/rubocop.yml")
         RepoFiles.render('rubocop.yml.erb', kind: kind, base: base)
       end
