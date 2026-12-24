@@ -13,6 +13,13 @@ before writing anything — the generated action and its `assets.rb` line need R
 asset pipeline at the ATOM's boot. The starter JS of the three kinds writes the server's message
 with `textContent`, never `innerHTML` (thecore_generators#39).
 
+No `action.rb.tt` sets its visibility (GEN-081): RailsAdmin's default shows an action only to the users
+authorised for it. The file's body runs once, at boot, with no request (`bindings` is nil), so a value
+there (`visible? authorized?`, as until 3.23.0) breaks the boot. An option that depends on the request
+takes a block, by its name without the question mark: `visible do ... end`. `visible? do ... end` is not
+a spelling: rails_admin's `visible?` is only the reader, and ignores the block. A block replaces the
+default, so it starts with `authorized? &&`.
+
 ## `Thecore::Generators::CompanionFiles` (`lib/generators/thecore/companion_files.rb`)
 
 Shared by Thecore's own custom-action generators — introduced by `RootActionGenerator`

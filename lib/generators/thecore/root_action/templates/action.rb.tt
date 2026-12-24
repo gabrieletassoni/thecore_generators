@@ -2,8 +2,11 @@ RailsAdmin::Config::Actions.add_action "<%= file_name %>", :base, :root do
     show_in_sidebar true
     show_in_navigation false
     breadcrumb_parent [nil]
-    # This ensures the action only shows up for authorized users
-    visible? authorized?
+    # Shown only to the users authorized for it: RailsAdmin's default. To narrow it further, use a
+    # block, which RailsAdmin runs at every request:
+    # visible do
+    #   authorized? && bindings[:controller].current_user.admin?
+    # end
     # Not a member action
     member false
     # Not a collection action
