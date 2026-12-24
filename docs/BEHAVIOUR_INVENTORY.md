@@ -593,8 +593,8 @@ without them `rubocop and rubocop-rails are not installed: run \`rubocop -A\` in
 
 **GEN-050 CLAUDE.md from the gem.** Given a successful run, then `CLAUDE.md` is
 `RepoFiles.atom_claude_md`: `# CLAUDE.md — <name>`, the summary, the release line `release/3`, the
-pointer to the Workspace's working rules, the commands (`bundle install`, GEN-051's two test commands, `rubocop`, which the ATOM's own bundle
-doesn't have), the CI caller and where the gem
+pointer to the Workspace's working rules, the commands (`bundle install`, GEN-051's two test commands, `rubocop`, the installed one as in the
+line's lint job, never `bundle exec rubocop`: the ATOM's own bundle doesn't have it), the CI caller and where the gem
 publishes, and a `Peculiarities` placeholder. Nothing is fetched. Since 3.24.0 (#57): before it, it
 was fetched from thecore's `samples/ATOM_CLAUDE.md`.
 
@@ -766,6 +766,7 @@ installers on, against every job of the ATOM CI line's `feature/thecore-workspac
 | GEN-071 | host contract | confirmed | `test/templates/app_template_test.rb` |
 | GEN-077 | host contract | confirmed | `test/templates/app_template_test.rb`, `test/generators/thecore/repo_files_test.rb` |
 | GEN-078 | data integrity | confirmed | `test/generators/thecore/repo_files_test.rb` |
+| GEN-080 | host contract | confirmed | `test/generators/thecore/repo_files_test.rb`, `atom_generator_test.rb`, `test/templates/app_template_test.rb` |
 
 **GEN-062 Gemfile stack.** Given `rails new myapp … -m <template>`, then the Gemfile has
 `gem "devise"`, `gem "cancancan"`, `gem "rails_admin"`, `gem "sassc-rails"`,
@@ -883,6 +884,13 @@ and test are `<base>_dev`/`<base>_test`, `<base>` being the folder directly unde
 else the root's own folder, `-` turned into `_`; every environment is `adapter: postgresql` with no
 host, port, user or password (libpq's `PG*` variables); production is `url: <DATABASE_URL>`. Shared by
 host apps and ATOMs' Dummy apps; every file `RepoFiles` writes ships in the gem. New in 3.24.0 (#57).
+
+**GEN-080 Every gem once.** Given a new app, with or without installers, then its Gemfile lists no gem
+twice, so Bundler never warns `lists the gem ... more than once`: `rails_admin:install` appends
+`sassc-rails` again, and the chain then drops every top-level `gem` line that repeats an earlier one,
+whatever its quotes (`RepoFiles.without_repeated_gems`); a line with other options, in a group or
+commented out stays. Given a new ATOM, then no gem is declared twice in its Gemfile and gemspec
+together. Since 3.24.0 (#57): before it, an app with installers listed `sassc-rails` twice.
 
 ## Optional integrations
 
