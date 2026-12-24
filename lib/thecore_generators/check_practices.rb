@@ -323,7 +323,7 @@ module Thecore
         require_line = Thecore::Generators::ActionCompanion.require_line_for(
           kind: kind, in_atom: base_dir == "lib", name: action_name
         )
-        return [] if File.read(after_init_path).include?(require_line)
+        return [] if Thecore::Generators::ActionCompanion.required?(File.read(after_init_path), require_line)
 
         fix = -> { fix_target(action_name, root).send(:ensure_after_initialize_require!, require_line) }
         [Violation.new(

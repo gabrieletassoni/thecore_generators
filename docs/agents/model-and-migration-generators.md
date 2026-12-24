@@ -174,9 +174,8 @@ rails generate model Foo name:string --with-api-concern --with-admin-concern
   namespaced model, thecore_generators#33).
 - `--with-admin-concern` — same for `app/models/concerns/rails_admin/foo.rb`/`RailsAdmin::Foo`.
 
-These templates are a **faithful Ruby port** of `addModel.js`'s previous `api_concern.rb`/
-`rails_admin_concern.rb` templates and model-file-rewrite behavior — down to the exact generated
-content — kept available for the case where customization is already known to be needed *at
+These templates are a port of `addModel.js`'s previous `api_concern.rb`/`rails_admin_concern.rb`
+templates and model-file-rewrite behavior, passed through `LintReady` (below), kept available for the case where customization is already known to be needed *at
 generation time*. The more common case — realizing customization is needed *after* the model
 already exists — is to add the concern file by hand directly; see the README's "Adding a concern
 by hand" section for the exact snippet (it composes correctly with the default module via
@@ -185,7 +184,21 @@ applies first via `ApplicationRecord.inherited` and the class body's own `includ
 after).
 
 Test file generation is **never suppressed** — no `--skip-test-framework` equivalent exists;
-`hook_for :test_framework` runs exactly as it does for `active_record:model`.
+`hook_for :test_framework` runs exactly as it does for `active_record:model`; the task after it,
+`adapt_test_files`, adapts what it wrote (Thor runs a class's new public methods after the inherited ones).
+
+## What changes in the files Rails writes (GEN-084, GEN-085)
+
+- **`Thecore::Generators::LintReady`** (`lint_ready.rb`) rewrites the model, namespace, concern and model
+  test files, once written by `super`, in the form the line's cops want and `rubocop -A` can't give: frozen
+  string literal, single quotes, a documentation comment, `module Admin` around `class Widget`. The compact
+  `class Admin::Widget` stays when an existing parent is a class (`namespace_class?`). A file that starts with
+  the frozen-literal comment is left alone. A model's comment is "The Stop model (TODO: …)", not a bare
+  `TODO:`, which `Style/Documentation` doesn't count.
+- **`Thecore::Generators::UnresolvedFixture`** (`unresolved_fixture.rb`) comments out the records of the new
+  fixture when a referenced model has no `test/fixtures/<models>.yml` with `one` and `two` in the same app or
+  ATOM. No record of the other model is made up: its required columns aren't known here. A polymorphic
+  reference and one to the model itself are left to Rails.
 
 ## `Thecore::Generators::AssociationWiring` (`lib/generators/thecore/association_wiring.rb`, ADR 0003)
 
@@ -285,10 +298,9 @@ so it's available on both host generator classes automatically.
 - **The generated per-model concern files are marked generator-maintained** (`HEADER_COMMENT`) —
   never hand-edit the section below that comment; a future generator run may append into it
   again and won't account for manual edits.
-- **`--with-api-concern`/`--with-admin-concern` produce byte-identical output to the pre-ADR-0001
-  `addModel.js` templates** — if the shape of a freshly-generated concern ever needs to change,
-  update `lib/generators/thecore/model/templates/*.tt` here (the templates are now the single
-  source of truth; `thecore_code_extension` no longer renders its own).
+- **`--with-api-concern`/`--with-admin-concern`**: to change the shape of a freshly-generated concern,
+  update `lib/generators/thecore/model/templates/*.tt` here (the single source of truth;
+  `thecore_code_extension` no longer renders its own), and keep it clean for the line's cops (GEN-084).
 - **The Gemfile holds only `gemspec` and dev/test gems** (thecore ADR 0012/0014): the Dummy app
   bundles no other ATOM, so the runtime default modules of `model_driven_api` and
   `thecore_ui_rails_admin` are tested in those gems, not here.

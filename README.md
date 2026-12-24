@@ -48,8 +48,7 @@ in the thecore repo, and the Thecore Workspace specs in thecore_devcontainer.
   `navigation_icon` behavior that `model_driven_api` and `thecore_ui_rails_admin` `include`
   into every `ApplicationRecord` subclass automatically
   (`ThecoreBackendCommons::DefaultModuleRegistry`). Pass `--with-api-concern` and/or
-  `--with-admin-concern` to scaffold a starter concern file — identical in shape to what
-  this generator produced before this default changed — for the case where customization
+  `--with-admin-concern` to scaffold a starter concern file, for the case where customization
   is already known to be needed at generation time:
   ```bash
   rails generate model Foo name:string --with-api-concern --with-admin-concern
@@ -60,13 +59,17 @@ in the thecore repo, and the Thecore Workspace specs in thecore_devcontainer.
   `to_prepare` + `class_eval` pattern, only when a real custom action is needed.
 - **Test file generation is never suppressed** — a real Minitest file is generated, same
   as Rails' own `active_record:model` default.
+- **A fixture that can't load yet is commented out.** `model Stop vehicle:references`, where no fixture of
+  the app defines the vehicles `one` and `two` (typically `Vehicle` is an ATOM's), writes the stops' records
+  commented out, so the suite passes: write `test/fixtures/vehicles.yml`, then uncomment them.
+- **Every generated Ruby file passes the ATOM CI line's rubocop as it is**, with no `rubocop -A`.
 - **`rails generate active_record:model`/`active_record:migration` still work directly**
   as an escape hatch, entirely unaffected by the hook above.
 
 Both `Thecore::Generators::ModelGenerator` and `MigrationGenerator` wrap (not reimplement)
 `ActiveRecord::Generators::ModelGenerator`/`MigrationGenerator` — all attribute parsing and
-template content is inherited as-is; only file placement and the two opt-in concerns are
-added on top.
+template content is inherited; file placement, the two opt-in concerns, the line's form and the check on
+the fixture are added on top.
 
 ### Adding a concern by hand
 
@@ -77,12 +80,17 @@ regenerating the model:
 
 **`Api::ModelName`** (custom `json_attrs`) — create `app/models/concerns/api/model_name.rb`:
 ```ruby
-module Api::ModelName
-  extend ActiveSupport::Concern
+# frozen_string_literal: true
 
-  included do
-    cattr_accessor :json_attrs
-    self.json_attrs = ::ModelDrivenApi.smart_merge(json_attrs || {}), { only: [:id, :name] }
+module Api
+  # What the API shows of ModelName, and how.
+  module ModelName
+    extend ActiveSupport::Concern
+
+    included do
+      cattr_accessor :json_attrs
+      self.json_attrs = ::ModelDrivenApi.smart_merge(json_attrs || {}, { only: %i[id name] })
+    end
   end
 end
 ```
@@ -95,15 +103,20 @@ below uses.
 **`RailsAdmin::ModelName`** (custom admin config) — create
 `app/models/concerns/rails_admin/model_name.rb`:
 ```ruby
-module RailsAdmin::ModelName
-  extend ActiveSupport::Concern
+# frozen_string_literal: true
 
-  included do
-    rails_admin do
-      navigation_label I18n.t('admin.registries.label')
-      navigation_icon 'fa fa-file' # see https://fontawesome.com/v5/search
-      configure :some_field do
-        hide
+module RailsAdmin
+  # How RailsAdmin shows ModelName.
+  module ModelName
+    extend ActiveSupport::Concern
+
+    included do
+      rails_admin do
+        navigation_label I18n.t('admin.registries.label')
+        navigation_icon 'fa fa-file' # see https://fontawesome.com/v5/search
+        configure :some_field do
+          hide
+        end
       end
     end
   end
@@ -264,7 +277,7 @@ nothing ever generated them, so this is new, not a port:
 rails generate thecore:collection_action my_action
 ```
 
-Its own `templates/action.rb.tt` mirrors Root Action's simplicity — `add_action "my_action",
+Its own `templates/action.rb.tt` mirrors Root Action's simplicity — `add_action 'my_action',
 :base, :collection do ... end`, a minimal GET/JSON example with an `ActivityLogChannel`
 broadcast — rather than the more complex, hand-written `save_filters.rb`/`load_filters.rb`
 pattern already living in `thecore_ui_rails_admin`: a generator's starter template exists to be
@@ -343,7 +356,7 @@ stack (ATOMs pinned `~> MAJOR.MINOR`, rubocop at the ATOM CI line's versions), t
 `config/database.yml`, the slim `CLAUDE.md`, the CI of the chosen forge taking every job of the ATOM
 CI line (tests with the coverage floor, lint, brakeman and bundler-audit, practices, pins, SBOM,
 licence gate), `.coverage-floor.yml`, `.rubocop.yml`, `version`, the app's licence, a health check
-test and `.gitignore` (Rails' own plus the Workspace's alternative Gemfile pair). No devcontainer, no
+test and `.gitignore` (Rails' own plus the Workspace's alternative Gemfile pair and rails-erd's diagram). No devcontainer, no
 `vendor/submodules`: the Workspace owns them. With installers on it runs the standard installer chain
 after the bundle, then `bundle lock --add-checksums` and `rubocop -A`, so the first pipeline is green.
 
