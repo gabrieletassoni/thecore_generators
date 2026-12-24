@@ -58,7 +58,9 @@ links.
   "Foreign key violations found in your fixture data" (GEN-085).
 - **Generated Ruby files pass the line's rubocop as they are**, with no `rubocop -A`: the actions have no empty
   `else`, models and concerns are commented and nested, `after_initialize.rb` and `assets.rb` have the line's
-  form (GEN-084). A re-run after `rubocop -A` no longer duplicates the `require` and precompile lines, and
+  form (GEN-084). So do the files they edit: the `Engine` class of an ATOM has a comment (written by
+  `thecore:atom`, or with the first registration in an older ATOM), and that registration leaves no empty line
+  after `class Engine`. A re-run after `rubocop -A` no longer duplicates the `require` and precompile lines, and
   `check_practices` no longer reports such a `require` missing (GEN-030).
 - **`thecore-atom --lockfile`** reads a lock with a PATH block (a gem used by path); it stopped with
   `Bundler::GemfileNotFound` (GEN-039).

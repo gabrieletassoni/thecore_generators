@@ -1,22 +1,22 @@
 # frozen_string_literal: true
 
 require 'test_helper'
-require 'open3'
 require 'tmpdir'
 require 'active_support/testing/stream'
-require 'generators/thecore/line_rubocop'
 require 'support/redirected_db_migrate_path'
+require 'support/whole_repo_lint'
 %w[root_action member_action collection_action model migration].each do |kind|
   require "generators/thecore/#{kind}/#{kind}_generator"
 end
 
-# Every file the action, model and migration generators write passes the ATOM CI line's cops (GEN-084),
-# linted with this suite's rubocop (the line's versions) on the gem's copy of the line's base.
+# An app and an ATOM pass the ATOM CI line's cops, whole, after every action, model and migration generator
+# (GEN-084), linted with this suite's rubocop (the line's versions) on the gem's copy of the line's base.
 module Thecore
   module Generators
     class GeneratedLintTest < ActiveSupport::TestCase
       include ActiveSupport::Testing::Stream
       include RedirectedDbMigratePath
+      include WholeRepoLint
 
       APPLICATION = <<~RUBY
         # frozen_string_literal: true
@@ -39,15 +39,15 @@ module Thecore
       OLD_ASSETS = 'Rails.application.config.assets.precompile += %w( rails_admin/actions/ping_root_action.js ' \
                    "rails_admin/actions/ping_root_action.css )\n"
 
-      attr_reader :destination_root
+      attr_reader :destination_root, :workspace
 
       # Before RedirectedDbMigratePath's own setup, which reads destination_root.
       setup prepend: true do
-        @destination_root = Dir.mktmpdir('thecore_generators_lint')
+        @workspace = Dir.mktmpdir('thecore_generators_lint')
+        @destination_root = File.join(@workspace, 'apps', 'shop')
         write('config/application.rb', APPLICATION)
-        write('app/models/vehicle.rb', "# frozen_string_literal: true\n\nclass Vehicle < ApplicationRecord\nend\n")
       end
-      teardown { FileUtils.rm_rf(@destination_root) }
+      teardown { FileUtils.rm_rf(@workspace) }
 
       def write(path, content)
         full_path = File.join(destination_root, path)
@@ -67,37 +67,42 @@ module Thecore
         generator.start(args, destination_root: destination_root)
       end
 
-      # A long name: the lines that hold it twice must still fit.
-      def generate_everything
-        capture(:stdout) do
-          [RootActionGenerator, MemberActionGenerator, CollectionActionGenerator].each do |generator|
-            kind = generator.name.demodulize.underscore.delete_suffix('_generator')
-            start(generator, "ping_#{kind}")
-            start(generator, "recompute_the_monthly_#{kind}")
-          end
-          generate_models
+      # What the generators are run with. A long name: the lines that hold it twice must still fit. `vehicle` is
+      # the model of the repo itself that the others refer to, so the first Stop registers a concern (ADR 0020).
+      def runs
+        actions = [RootActionGenerator, MemberActionGenerator, CollectionActionGenerator].flat_map do |generator|
+          kind = generator.name.demodulize.underscore.delete_suffix('_generator')
+          [[generator, "ping_#{kind}"], [generator, "recompute_the_monthly_#{kind}"]]
         end
+        models = [%w[Vehicle name:string],
+                  %w[Stop vehicle:references name:string --with-api-concern --with-admin-concern], %w[Blank],
+                  %w[Depot::Gate vehicle:references --with-api-concern --with-admin-concern], %w[Depot::Lane]]
+        actions + models.map { |args| [ModelGenerator, *args, '--non-interactive'] } +
+          [[MigrationGenerator, 'AddVehicleToTrips', 'vehicle:references', '--non-interactive']]
       end
 
-      def generate_models
-        [%w[Stop vehicle:references name:string --with-api-concern --with-admin-concern], %w[Blank],
-         %w[Depot::Gate vehicle:references --with-api-concern --with-admin-concern], %w[Depot::Lane]].each do |args|
-          start(ModelGenerator, *args, '--non-interactive')
-        end
-        start(MigrationGenerator, 'AddVehicleToTrips', 'vehicle:references', '--non-interactive')
+      test 'GEN-084 a new app passes the line\'s cops after each generator, the whole repo, without rubocop -A' do
+        new_app
+
+        assert_stays_lint_clean(:app, destination_root)
       end
 
-      def rubocop(arguments)
-        Open3.capture2e({ 'BUNDLE_GEMFILE' => Bundler.default_gemfile.to_s }, "bundle exec rubocop #{arguments}",
-                        chdir: destination_root)
+      test 'GEN-084 a new ATOM passes the line\'s cops after each generator, the whole repo, without rubocop -A' do
+        atom = new_atom
+
+        assert_stays_lint_clean(:atom, atom, '--atom=tcp_debugger')
+        assert_match(/Vehicle\.include TcpDebuggerConcernVehicle/, File.read("#{atom}/lib/tcp_debugger/engine.rb"))
       end
 
-      test 'GEN-084 every file the generators write passes the line\'s cops as written, without rubocop -A' do
-        generate_everything
+      test 'GEN-084 an engine without a comment, as older ATOMs have, gets one with its first registration' do
+        atom = new_atom
+        engine = "#{atom}/lib/tcp_debugger/engine.rb"
+        File.write(engine, File.read(engine).gsub(/^  #.*\n/, ''))
 
-        output, status = LineRubocop.autocorrect(:app) { |arguments| rubocop(arguments.sub('-A ', '')) }
-
-        assert status.success?, output
+        assert_stays_lint_clean(:atom, atom, '--atom=tcp_debugger',
+                                runs: [[ModelGenerator, 'Vehicle'],
+                                       [ModelGenerator, 'Stop', 'vehicle:references', '--non-interactive']])
+        assert_match(/^  # .+\n  class Engine < ::Rails::Engine\n    # Concerns/, File.read(engine))
       end
 
       test 'GEN-084 what an older release wrote, rewritten by rubocop -A, is recognised: no line is repeated' do

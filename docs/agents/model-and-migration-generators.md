@@ -194,7 +194,8 @@ Test file generation is **never suppressed** — no `--skip-test-framework` equi
   string literal, single quotes, a documentation comment, `module Admin` around `class Widget`. The compact
   `class Admin::Widget` stays when an existing parent is a class (`namespace_class?`). A file that starts with
   the frozen-literal comment is left alone. A model's comment is "The Stop model (TODO: …)", not a bare
-  `TODO:`, which `Style/Documentation` doesn't count.
+  `TODO:`, which `Style/Documentation` doesn't count. `ModelConcernsInitializer` does the same for the
+  `Engine` or `Application` class it edits: a comment when there is none (`COMMENTS`).
 - **`Thecore::Generators::UnresolvedFixture`** (`unresolved_fixture.rb`) comments out the records of the new
   fixture when a referenced model has no `test/fixtures/<models>.yml` with `one` and `two` in the same app or
   ATOM. No record of the other model is made up: its required columns aren't known here. A polymorphic

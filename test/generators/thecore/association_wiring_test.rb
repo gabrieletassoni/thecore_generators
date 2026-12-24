@@ -105,6 +105,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
         require_relative "boot"
 
         module Backend
+          # The Rails application.
           class Application < Rails::Application
             config.load_defaults 8.1
 

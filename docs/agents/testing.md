@@ -70,9 +70,9 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   line's (network), and the offline autocorrect's config.
 - `test/generators/thecore/workspace_layout_test.rb` — `atoms_dir`, the outside-a-Workspace error, ATOM
   worktrees. `host_bundle_test.rb` — which ATOMs an app's lock resolves.
-- `test/generators/thecore/generated_lint_test.rb` — every Ruby file the action, model and migration
-  generators write, in an app and in an ATOM, linted with the gem's copy of the line's cops, no autocorrect
-  (GEN-084). `model_fixture_test.rb` — a new model's fixture loaded into PostgreSQL with its foreign keys
+- `test/generators/thecore/generated_lint_test.rb` — a real new app and a real new ATOM
+  (`test/support/whole_repo_lint.rb`), linted whole with the gem's copy of the line's cops, no autocorrect,
+  after each action, model and migration generator: a generator also edits files it didn't create (GEN-084). `model_fixture_test.rb` — a new model's fixture loaded into PostgreSQL with its foreign keys
   (GEN-085).
 - `test/generators/thecore/action_visibility_test.rb` — the generated actions loaded by the real
   rails_admin, in their own process (`test/support/action_visibility.rb`), so this suite's never has it.
