@@ -5,6 +5,7 @@ require "generators/thecore/tty_detection"
 require "generators/thecore/repo_files"
 require "generators/thecore/host_bundle"
 require "generators/thecore/line_rubocop"
+require "generators/thecore/model_concerns_initializer"
 require "shellwords"
 require "yaml"
 require "set"
@@ -529,13 +530,17 @@ module Thecore
       end
 
       # What rubocop can't autocorrect in Rails' plugin templates (the line's lint blocks from the
-      # first push): a documented top-level module, and an engine route block that isn't empty.
+      # first push): a documented top-level module, and an engine route block that isn't empty. The engine
+      # class passes while it is empty, and gets its comment now for the first line written in it (GEN-084).
       # The block form of gsub_file writes the free text as given: a replacement string would expand
       # backreferences such as `\0` (thecore_generators#42, GEN-048).
       def prepare_sources_for_lint
         summary = @summary.to_s.gsub(/\s+/, " ")
         gsub_file(File.join(atom_root, "lib", "#{file_name}.rb"), /^module #{class_name}$/) do
           "# #{summary}\nmodule #{class_name}"
+        end
+        gsub_file(File.join(atom_root, "lib", file_name, "engine.rb"), /^( *)(?=class Engine < )/) do |indent|
+          "#{indent}# #{ModelConcernsInitializer::COMMENTS.fetch("Engine")}\n#{indent}"
         end
         gsub_file File.join(atom_root, "config/routes.rb"), /\.routes\.draw do\nend/,
           ".routes.draw do\n  # This ATOM's routes.\nend"
