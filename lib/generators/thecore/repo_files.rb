@@ -91,6 +91,14 @@ module Thecore
         "~> #{Gem::Version.new(ThecoreGenerators::VERSION).segments.first(2).join('.')}"
       end
 
+      # A Gemfile's content without the top-level `gem` lines that repeat an earlier one, whatever their
+      # quotes: an installer may append a gem the App template already lists, and Bundler then warns at
+      # every command. A line with other options stays: Bundler must report the conflict.
+      def without_repeated_gems(gemfile)
+        seen = Set.new
+        gemfile.lines.select { |line| !line.start_with?('gem ') || seen.add?(line.strip.tr("'", '"')) }.join
+      end
+
       # The standard database.yml of thecore_devcontainer spec 2, for a host app and an ATOM's Dummy app
       # alike. Development and test are `<base>_dev` and `<base>_test`, where the base is the folder
       # directly under a Workspace's `apps/`, `atoms/` or `worktrees/` that holds the Rails root, else the
