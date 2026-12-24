@@ -1,6 +1,7 @@
 require "generators/thecore/workspace_context"
 require "generators/thecore/tty_detection"
 require "generators/thecore/model_concerns_initializer"
+require "generators/thecore/concern_module"
 
 module Thecore
   module Generators
@@ -97,9 +98,14 @@ module Thecore
         cardinality = prompt_cardinality_for(target_class_name)
         return if cardinality == :skip
 
-        association_line = association_line_for(cardinality, owning_table_name)
-        write_target_concern(target_class_name, association_line)
-        register_concern(target_class_name)
+        extend_target(target_class_name, association_line_for(cardinality, owning_table_name), target_root)
+      end
+
+      def extend_target(target_class_name, association_line, target_root)
+        concern = write_target_concern(target_class_name, association_line)
+        return if concern.nil?
+
+        register_concern(target_class_name, concern)
         log_cross_boundary_dependency(target_class_name, target_root)
       end
 
@@ -134,18 +140,32 @@ module Thecore
         "config/initializers/concern_#{target_class_name.underscore}.rb"
       end
 
-      def concern_module_name_for(target_class_name)
-        "Concern#{target_class_name}"
+      # The host app, or the ATOM's gem: names the concern's module and the initializer registering it.
+      def concern_owner
+        return ConcernModule::MAIN_APP if File.exist?(File.join(destination_root, "config/application.rb"))
+
+        WorkspaceContext.gem_name_of(destination_root)
       end
 
+      # Returns the name of the module to register. An existing file keeps its own (GEN-083); nil when it
+      # defines none, and then nothing is written.
       def write_target_concern(target_class_name, association_line)
         concern_path = concern_path_for(target_class_name)
+        full_path = File.join(destination_root, concern_path)
 
-        if File.exist?(File.join(destination_root, concern_path))
-          insert_association_into_existing_concern(concern_path, association_line)
+        if File.exist?(full_path)
+          concern = ConcernModule.defined_in(File.read(full_path))
+          if concern
+            insert_association_into_existing_concern(concern_path, association_line)
+          else
+            say_status :skip, "#{concern_path} defines no module with an `included do` block: add " \
+              "`#{association_line}` to #{target_class_name} by hand", :yellow
+          end
         else
-          create_concern_file(concern_path, concern_module_name_for(target_class_name), association_line)
+          concern = ConcernModule.name_for(owner: concern_owner, target: target_class_name)
+          create_concern_file(concern_path, concern, association_line)
         end
+        concern
       end
 
       def create_concern_file(concern_path, concern_module_name, association_line)
@@ -182,16 +202,14 @@ module Thecore
       # thecore_backend_commons' default modules: from `config/initializers` the target would load
       # before every gem's defaults are registered, and its `json_attrs` would change. A registration
       # an older release wrote in `after_initialize.rb` is not repeated.
-      def register_concern(target_class_name)
-        concern = concern_module_name_for(target_class_name)
+      def register_concern(target_class_name, concern)
         path = boot_class_file
         return if registered?(target_class_name, concern, path)
 
         registration = "#{target_class_name}.include #{concern}"
         raise ModelConcernsInitializer::Refused, "no Rails::Application or Rails::Engine class" unless path
 
-        name = path == "config/application.rb" ? "main_app" : WorkspaceContext.gem_name_of(destination_root)
-        create_file(path, model_concerns_of(path).with(registration, name: name), force: true)
+        create_file(path, model_concerns_of(path).with(registration, name: concern_owner), force: true)
       rescue ModelConcernsInitializer::Refused => e
         say_status :skip, "#{"#{path}: " if path}#{e.message}: add `#{registration}` by hand, in `to_prepare` " \
                           "(thecore ADR 0020)", :yellow

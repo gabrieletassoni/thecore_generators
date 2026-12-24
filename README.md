@@ -134,6 +134,10 @@ rails generate migration AddPostRefToComments post:references
 # → writes `has_many :comments` into config/initializers/concern_post.rb
 ```
 
+The concern's module is named `<Owner>Concern<Target>`: `MainAppConcernPost` in a host app, whatever
+its name, `VehicleRegistryConcernPost` in the ATOM `vehicle_registry`, so an app and its ATOMs can each
+add associations to the same model. An existing concern file keeps the module it defines.
+
 With a real terminal attached you're prompted for cardinality (`has_many` default, `has_one`,
 or `skip`); pass `--non-interactive` (always used by `addModel`/`addMigration` in the VS Code
 extension, and recommended for any other scripted/CI invocation) to skip the prompt and default
