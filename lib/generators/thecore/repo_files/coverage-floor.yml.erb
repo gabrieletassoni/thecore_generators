@@ -1,5 +1,5 @@
 # Coverage floor of the ATOM CI line's test job (SimpleCov line + branch, in percent): CI fails below
-# it. Raised by hand as tests are written, in its own commit or with the change that earns it; never
-# lowered.
-line: <%= COVERAGE_FLOOR["line"] %>
-branch: <%= COVERAGE_FLOOR["branch"] %>
+# it. It starts at what the new repo measured, rounded down. Raised by hand as tests are written, in its
+# own commit or with the change that earns it; never lowered.
+line: <%= floor["line"] %>
+branch: <%= floor["branch"] %>

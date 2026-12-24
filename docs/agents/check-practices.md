@@ -22,9 +22,11 @@ raises `NameError: uninitialized constant Rails::Generators::Actions` the moment
 `rails/generators/base.rb` runs).
 
 - **`Thecore::CheckPractices::Runner`** — `#run` scans one or more context roots: the host app
-  plus every ATOM of its Thecore Workspace's `atoms/` by default (via
-  `Thecore::Generators::WorkspaceContext.all_atom_dirs` — an empty array, so just the host app,
-  for an app outside a Workspace or a Workspace with no ATOM checked out yet — nothing
+  plus the ATOMs of its Thecore Workspace's `atoms/` that the app's bundle uses by default (via
+  `Thecore::Generators::HostBundle.atom_dirs`: `WorkspaceContext.all_atom_dirs` whose gem name is in the
+  app's lock, `Gemfile.workspace.lock` while `thecore-workspace link` has an ATOM linked, else
+  `Gemfile.lock`; the Workspace's other ATOMs are other apps' — an empty array, so just the host app,
+  for an app outside a Workspace, without a lock or with none of its ATOMs checked out — nothing
   here requires ATOMs to be present), or a single named one when `atom_name:` is given, resolved
   by delegating straight to `WorkspaceContext.atom_dir_for` (the same call `AtomAware`'s
   `--atom=NAME` makes) rather than re-deriving that resolution/error-message logic here — it

@@ -1,5 +1,5 @@
-require "bundler"
 require "generators/thecore/workspace_context"
+require "generators/thecore/host_bundle"
 
 module Thecore
   module Generators
@@ -103,20 +103,13 @@ module Thecore
           "(or create the ATOM with --with=#{RAILS_ADMIN_GEM}) first."
       end
 
-      # Every gem the host's Gemfile.lock resolves from `names`, transitively.
+      # Every gem the host's bundle resolves from `names`, transitively.
       def lockfile_closure(names)
-        lockfile = File.join(host_app_root.to_s, "Gemfile.lock")
-        return [] unless File.exist?(lockfile)
-
-        deps = lockfile_dependencies(lockfile)
+        deps = HostBundle.gems(host_app_root)
         closure = Set.new
         visit = ->(name) { deps.fetch(name, []).each(&visit) if closure.add?(name) }
         names.each(&visit)
         closure.to_a
-      end
-
-      def lockfile_dependencies(lockfile)
-        Bundler::LockfileParser.new(File.read(lockfile)).specs.to_h { |spec| [spec.name, spec.dependencies.map(&:name)] }
       end
 
       def action_dir_name

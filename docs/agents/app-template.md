@@ -29,8 +29,8 @@ That is what `thecore-workspace add-app --new` runs (from the gem version the de
 it makes the repository on `release/3`, commits, creates the forge project and links the app. With
 `--skip-git` the template still writes Rails' `.gitignore`.
 
-The template `require`s `lib/generators/thecore/app_template_settings.rb` (its switches) and
-`repo_files.rb` (the files a new repo gets) by path from its own location: a Rails template runs
+The template `require`s `lib/generators/thecore/app_template_settings.rb` (its switches),
+`repo_files.rb` (the files a new repo gets) and `line_rubocop.rb` (its lint files and autocorrect) by path from its own location: a Rails template runs
 before the app's bundle, so it can only reach this gem's code through the file it was loaded from.
 Rails swallows a template's `LoadError` and goes on, so a broken require shows up only as missing
 files: the template tests catch it.
@@ -45,7 +45,7 @@ skeleton as Rails wrote it.
 | `THECORE_APP_TEMPLATE_NON_INTERACTIVE` | any non-blank value | interactive |
 | `THECORE_APP_TEMPLATE_RUN_INSTALLERS` | `true` / `false`, any case | required non-interactively, else `yes?` |
 | `THECORE_APP_TEMPLATE_FORGE` | `github` / `gitlab`, any case | required non-interactively, else `ask` (after the installers question) |
-| `THECORE_APP_TEMPLATE_LICENCE` | an SPDX id or expression | `MIT` |
+| `THECORE_APP_TEMPLATE_LICENCE` | an SPDX id or expression (`MIT`), or `proprietary` (`LicenseRef-Bancolini-Proprietary`, as `thecore:atom` with a private `--gem-host`; no licence file) | required non-interactively, else `ask` (after the forge); never a silent MIT |
 
 Non-interactive mode is explicit only, never guessed from a missing TTY: `rails new` gives the
 template a pipe for stdin also when a person answers.
@@ -77,8 +77,8 @@ template a pipe for stdin also when a person answers.
     `ci/versions.yml`, `ci/gitlab/host-test.yml`, `ci/gitlab/host-security.yml` includes, plus lint,
     SBOM and licence gate jobs on the line's scripts). The SBOM names the app after its folder and
     declares its licence;
-  - `.coverage-floor.yml` (line 70, branch 80: below the 100/100 a new app measures with its health
-    check test, `test/integration/health_check_test.rb`), `.rubocop.yml` (the line's base, plus
+  - `.coverage-floor.yml` (line 100, branch 100, `RepoFiles::COVERAGE_FLOORS`: what a new app measures in CI,
+    eager-loaded, with its health check test, `test/integration/health_check_test.rb`), `.rubocop.yml` (the line's base, plus
     Devise's initializer excluded from `Layout/LineLength`) and `.rubocop`, `version` (`0.1.0`), and
     `MIT-LICENSE` when the licence is MIT;
   - `.gitignore`: Rails' own (also with `--skip-git`), `/config/master.key` always, then
@@ -90,8 +90,8 @@ template a pipe for stdin also when a person answers.
   --orm=active_record`, `rails_admin:install app --asset=sprockets`, `active_storage:install`,
   `action_text:install`, `bundle install`, `action_mailbox:install`, `erd:install`,
   `thecore_backend_commons:install`, `thecore_background_jobs:install`), then `bundle lock
-  --add-checksums` (the line's SBOM job reads every gem's sha256 from the lock) and `rubocop -A`, so
-  the first pipeline's lint job is green. With `--skip-bundle` and no installers, none of it runs.
+  --add-checksums` (the line's SBOM job reads every gem's sha256 from the lock) and `rubocop -A` on this gem's
+  copy of the line's base (`LineRubocop.autocorrect`: no download), so the first pipeline's lint job is green. With `--skip-bundle` and no installers, none of it runs.
 
 A freshly generated app, installers on, passes every job of the line on its first pipeline, also at
 the release moment (bundler-audit blocking): checked by hand against the line's scripts before 3.24.0.
@@ -109,7 +109,7 @@ gets the same file, so an ATOM's databases are named after the ATOM.
 
 `test/templates/app_template_test.rb` runs `rails new -m` as a subprocess, `--skip-bundle
 --skip-git`, with `test/support/offline.rb` preloaded (every TCP connection of it and its children
-fails): both forges, every required and forbidden file, the Gemfile pins and floors, the switches'
-aborts, the interactive forge question, the asset pipeline warning. `app_template_settings_test.rb`
+fails and is logged; the log must be empty): both forges, the offline autocorrect, every required and forbidden file, the Gemfile pins and floors, the switches'
+aborts, the interactive forge and licence questions, the asset pipeline warning. `app_template_settings_test.rb`
 covers the switches. The opt-in S3 (`THECORE_REAL_INSTALL=1`) bundles for real, runs the installer
 chain, migrates, runs the app's tests and boots production on Solid Queue and Solid Cable.

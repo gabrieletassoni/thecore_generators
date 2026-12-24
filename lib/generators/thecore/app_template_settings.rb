@@ -52,14 +52,23 @@ module Thecore
                      "#{RepoFiles::FORGES.map(&:inspect).join(' or ')} to say which forge's CI the app gets."
       end
 
-      # THECORE_APP_TEMPLATE_LICENCE, the app's own licence as an SPDX id or expression (default MIT):
-      # its SBOM declares it and the ATOM CI line's licence gate checks it.
+      # THECORE_APP_TEMPLATE_LICENCE, the app's own licence: an SPDX id or expression, or `proprietary`
+      # for a first-party app that isn't public (RepoFiles::PROPRIETARY_LICENCE, as an ATOM on a private
+      # gem server). Its SBOM declares it and the ATOM CI line's licence gate checks it. Required
+      # non-interactively, never a silent MIT; interactively nil when unset, so the template asks.
       def licence(env)
-        licence = env['THECORE_APP_TEMPLATE_LICENCE'].to_s.strip
-        return 'MIT' if licence.empty?
-        return licence if licence.match?(/\A[A-Za-z0-9.+:() -]+\z/)
+        raw = env['THECORE_APP_TEMPLATE_LICENCE']
+        licence = RepoFiles.licence(raw)
+        return licence if licence
 
-        raise Error, "THECORE_APP_TEMPLATE_LICENCE must be an SPDX licence id or expression, got #{licence.inspect}."
+        unless raw.to_s.strip.empty?
+          raise Error, 'THECORE_APP_TEMPLATE_LICENCE must be an SPDX licence id or expression, or "proprietary", ' \
+                       "got #{raw.inspect}."
+        end
+        return nil unless non_interactive?(env)
+
+        raise Error, 'THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_LICENCE is not -- set it ' \
+                     'to the SPDX id of the app\'s licence (e.g. "MIT" for a public app) or to "proprietary".'
       end
     end
   end

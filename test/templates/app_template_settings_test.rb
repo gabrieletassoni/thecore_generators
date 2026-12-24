@@ -12,9 +12,11 @@ class AppTemplateSettingsTest < ActiveSupport::TestCase
     assert_raises(Settings::Error, &).message
   end
 
-  test 'GEN-069 interactively an unset switch is asked: run_installers and forge are nil' do
+  test 'GEN-069 interactively an unset switch is asked: run_installers, forge and licence are nil' do
     assert_nil Settings.run_installers({})
     assert_nil Settings.forge({})
+    assert_nil Settings.licence({})
+    assert_nil Settings.licence('THECORE_APP_TEMPLATE_LICENCE' => ' ')
     assert_nil Settings.run_installers('THECORE_APP_TEMPLATE_NON_INTERACTIVE' => ' ')
   end
 
@@ -40,13 +42,17 @@ class AppTemplateSettingsTest < ActiveSupport::TestCase
                  error_message { Settings.forge(NON_INTERACTIVE) })
   end
 
-  test 'GEN-069 LICENCE is an SPDX id or expression, MIT when unset' do
-    assert_equal 'MIT', Settings.licence({})
-    assert_equal 'MIT', Settings.licence('THECORE_APP_TEMPLATE_LICENCE' => ' ')
+  test 'GEN-069 LICENCE is an SPDX id or expression or proprietary, required non-interactively' do
+    assert_equal 'MIT', Settings.licence(NON_INTERACTIVE.merge('THECORE_APP_TEMPLATE_LICENCE' => ' mit '))
+    assert_equal 'LicenseRef-Bancolini-Proprietary', Settings.licence('THECORE_APP_TEMPLATE_LICENCE' => 'Proprietary')
     assert_equal 'Apache-2.0 OR MIT', Settings.licence('THECORE_APP_TEMPLATE_LICENCE' => 'Apache-2.0 OR MIT')
     assert_equal 'LicenseRef-Acme-Proprietary',
                  Settings.licence('THECORE_APP_TEMPLATE_LICENCE' => 'LicenseRef-Acme-Proprietary')
-    assert_equal('THECORE_APP_TEMPLATE_LICENCE must be an SPDX licence id or expression, got "MIT; rm -rf".',
+    assert_equal('THECORE_APP_TEMPLATE_LICENCE must be an SPDX licence id or expression, or "proprietary", ' \
+                 'got "MIT; rm -rf".',
                  error_message { Settings.licence('THECORE_APP_TEMPLATE_LICENCE' => 'MIT; rm -rf') })
+    assert_equal('THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_LICENCE is not -- set it to ' \
+                 'the SPDX id of the app\'s licence (e.g. "MIT" for a public app) or to "proprietary".',
+                 error_message { Settings.licence(NON_INTERACTIVE) })
   end
 end
