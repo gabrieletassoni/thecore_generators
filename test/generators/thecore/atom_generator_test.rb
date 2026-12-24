@@ -22,6 +22,9 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
   WORKSPACE = File.join(Dir.tmpdir, "thecore_generators_atom_test")
   destination File.join(WORKSPACE, "atoms")
 
+  # What the next steps and the ATOM's CLAUDE.md print, and what the end-to-end tests run.
+  TEST_COMMANDS = ["bundle install", RepoFiles::ATOM_CREATE_TEST_DATABASE, RepoFiles::ATOM_RUN_TESTS].freeze
+
   NON_INTERACTIVE_ARGS = [
     "--non-interactive",
     "--summary=TCP Debugger",
@@ -163,9 +166,9 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
       "secrets" => { "RUBYGEMS_AUTH_TOKEN" => "${{ secrets.RUBYGEMS_AUTH_TOKEN }}" },
     } }, gempush["jobs"])
     assert_equal({ "contents" => "write" }, gempush["permissions"])
-    # The coverage floor the line's test job enforces (thecore#55), below what the ATOM measures.
+    # The coverage floor the line's test job enforces (thecore#55): what the ATOM measures, rounded down.
     assert_file "#{atom}/.coverage-floor.yml" do |content|
-      assert_equal({ "line" => 70, "branch" => 80 }, YAML.safe_load(content))
+      assert_equal({ "line" => 71, "branch" => 100 }, YAML.safe_load(content))
     end
     # What the line provides is not copied into the ATOM.
     assert_no_file "#{atom}/script/security_summary.rb"
@@ -221,7 +224,9 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_ruby_file "#{atom}/test/support/junit_report.rb", /if ENV\["JUNIT_REPORT_DIR"\]/
     assert_ruby_file "#{atom}/test/test_helper.rb", %r{require_relative "support/junit_report"}
     # The slim CLAUDE.md from this gem: what the ATOM is, its commands, its CI; the rules are the Workspace's.
-    assert_file "#{atom}/CLAUDE.md", RepoFiles.atom_claude_md("tcp_debugger", "TCP Debugger", "github", "rubygems.org")
+    assert_file "#{atom}/CLAUDE.md", RepoFiles.atom_claude_md(
+      gem_name: "tcp_debugger", summary: "TCP Debugger", forge: "github", gem_host: "rubygems.org"
+    )
     assert_file "#{atom}/CLAUDE.md" do |content|
       assert content.start_with?("# CLAUDE.md — tcp_debugger\n\nTCP Debugger\n")
       assert_includes content, "`.github/workflows/gempush.yml` is a thin caller of the ATOM CI line `atom-ci/v3`"
@@ -232,7 +237,10 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_no_directory "#{atom}/.git"
     assert_equal ["tcp_debugger"], Dir.children(destination_root)
     assert_includes output, "content only: no git repository, no remote, no app uses it yet."
-    assert_includes output, "cd tcp_debugger && bundle install && (cd test/dummy && bin/rails db:prepare) && bundle exec rake test"
+    assert_includes output, "cd tcp_debugger && #{TEST_COMMANDS.join(' && ')}\n"
+    assert_file "#{atom}/CLAUDE.md" do |content|
+      TEST_COMMANDS.each { |command| assert_match(/^#{Regexp.escape(command)}(\s+#|$)/, content) }
+    end
     assert_includes output, 'an app uses it as gem "tcp_debugger", "~> <major.minor>".'
 
     assert_generated_atom_passes_line_test(atom)
@@ -384,6 +392,29 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_match(/rubocop and rubocop-rails are not installed: run `rubocop -A` in tcp_debugger before the first push/, out)
   end
 
+  test "GEN-049 offences rubocop can't autocorrect leave a yellow status" do
+    generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
+    command = nil
+
+    out = capture(:stdout) do
+      generator.stub(:run, ->(line, *) { command = line; false }) { generator.autocorrect_lint }
+    end
+
+    assert_match(/ -A --format quiet --config \S+\.yml\z/, command)
+    assert_match(/rubocop left offences in tcp_debugger: fix them before the first push/, out)
+  end
+
+  test "GEN-044 the inventory's version is read in either quote style" do
+    generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
+    path = File.join(destination_root, "tcp_debugger", "lib", "tcp_debugger", "version.rb")
+    FileUtils.mkdir_p(File.dirname(path))
+
+    [%("0.1.0"), "'0.1.0'"].each do |quoted|
+      File.write(path, "module TcpDebugger\n  VERSION = #{quoted}\nend\n")
+      assert_equal "0.1.0", generator.send(:atom_version)
+    end
+  end
+
   test "GEN-049 rubocop comes from the running bundle, else from the installed gems at the line's version" do
     generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], {}, destination_root: destination_root)
     bundled = { "rubocop" => :spec, "rubocop-rails" => :spec }
@@ -437,14 +468,16 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
 
   # The thecore-atom executable, as `thecore-workspace add-atom --new` runs it: from the Workspace's
   # atoms/ folder, in its own process, with the network unreachable for every Ruby process it starts
-  # (#57: nothing is fetched while generating; rubocop's download of the line's base fails, and the
-  # ATOM is left for `rubocop -A`). Also the underscored name (GEN-037), free text written as given
+  # (#57: nothing is fetched while generating, the line's rubocop base included, and the ATOM is
+  # autocorrected all the same). Also the underscored name (GEN-037), free text written as given
   # (GEN-048, GEN-051) and the ignore list (GEN-047), without the line's suite.
   test "GEN-075, GEN-076, GEN-037, GEN-040, GEN-045, GEN-047, GEN-048, GEN-051, GEN-053 thecore-atom creates ./NAME offline, content only" do
-    # rubocop keeps its download of the line's base in its cache root: an empty one, so it must download.
+    # rubocop keeps its download of the line's base in its cache root: an empty one, so it would download.
     cache = File.join(WORKSPACE, "rubocop_cache")
     FileUtils.rm_rf(cache)
-    offline = { "RUBYOPT" => "-r#{File.join(GEM_ROOT, 'test/support/offline.rb')} #{ENV.fetch('RUBYOPT', '')}",
+    log = File.join(WORKSPACE, "offline.log")
+    FileUtils.rm_f(log)
+    offline = { "OFFLINE_LOG" => log, "RUBYOPT" => "-r#{File.join(GEM_ROOT, 'test/support/offline.rb')} #{ENV.fetch('RUBYOPT', '')}",
                 "RUBOCOP_CACHE_ROOT" => cache, "XDG_CACHE_HOME" => cache }
     args = ["my-atom", "--non-interactive", %(--summary=Sum \\0 with "q" \#{x}), "--description=Probe",
             %(--author=A \\1 "B"), "--email=a@b", "--url=https://example.com/my_atom", "--forge=gitlab"]
@@ -472,9 +505,11 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     entries = File.read(File.join(atom, ".gitignore")).lines.map(&:strip)
     assert_includes entries, "/.env*"
     assert_includes entries, "/test/dummy/config/*.key"
-    assert_match(/lint.*rubocop did not finish clean in my_atom \(offences left, or the ATOM CI line's base could not be downloaded\)/,
-      output)
-    assert_match(/offline \(thecore_generators test\)/, output, "expected rubocop's download to be refused")
+    refute File.exist?(log), "expected no connection attempt, got:\n#{File.read(log) if File.exist?(log)}"
+    refute_match(/rubocop left offences|not installed/, output)
+    assert_match(/^# frozen_string_literal: true$/, File.read(File.join(atom, "lib", "my_atom.rb")))
+    assert_match(/VERSION = '0\.1\.0'/, File.read(File.join(atom, "lib", "my_atom", "version.rb")))
+    assert_empty Dir.glob(".rubocop-https*", File::FNM_DOTMATCH, base: atom)
   end
 
   test "GEN-075 the gem ships the thecore-atom executable" do
@@ -538,11 +573,10 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
 
   # The freshly generated ATOM passes its own suite, untouched, on PostgreSQL, run the way the
   # ATOM CI line's test job (ci/bin/test on atom-ci/v3) runs it: `bundle install` in the ATOM's
-  # own bundle (outside this gem's), `RAILS_ENV=test bin/rails db:create` in test/dummy (what the
-  # next steps print, #55), `rake test` from the
-  # ATOM's root. The database server is whatever the dummy's database.yml/DATABASE_URL resolve to
-  # (`db` in the devcontainer, the PG* service in CI); the test-database rule keeps it on
-  # tcp_debugger_test either way.
+  # own bundle (outside this gem's), then its test database and `rake test`, with the very commands the
+  # next steps and the ATOM's CLAUDE.md print. A DATABASE_URL naming an unreachable server is set, as a
+  # devcontainer may have one of a host app: the commands never use it (#55), the server is the PG*
+  # one and the database tcp_debugger_test.
   def assert_generated_atom_passes_line_test(atom)
     atom_path = File.join(destination_root, atom)
     # The line's lint job: its rubocop base at the pinned versions (this suite's own bundle), no
@@ -555,11 +589,10 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
 
     # JUNIT_REPORT_DIR removed: this suite's own CI sets it, and inherited by the ATOM it would
     # switch the ATOM's output to the JUnit reporter and empty this gem's own report directory.
-    env = { "BUNDLE_GEMFILE" => File.join(atom_path, "Gemfile"), "JUNIT_REPORT_DIR" => nil }
-    steps = [["bundle install --quiet", atom_path], ["RAILS_ENV=test bundle exec bin/rails db:create", File.join(atom_path, "test/dummy")],
-             ["bundle exec rake test", atom_path]]
-    output = steps.map do |command, dir|
-      output, status = Bundler.with_unbundled_env { Open3.capture2e(env, command, chdir: dir) }
+    env = { "BUNDLE_GEMFILE" => File.join(atom_path, "Gemfile"), "JUNIT_REPORT_DIR" => nil,
+            "DATABASE_URL" => "postgres://nobody@127.0.0.1:1/host_app_dev" }
+    output = TEST_COMMANDS.map do |command|
+      output, status = Bundler.with_unbundled_env { Open3.capture2e(env, command, chdir: atom_path) }
       assert status.success?, "`#{command}` failed in the generated ATOM:\n#{output}"
       output
     end.last
@@ -568,7 +601,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     # As the line runs it: the same suite writes the JUnit report the release keeps.
     junit_dir = File.join(atom_path, "tmp", "junit")
     output, status = Bundler.with_unbundled_env do
-      Open3.capture2e(env.merge("JUNIT_REPORT_DIR" => junit_dir), "bundle exec rake test", chdir: atom_path)
+      Open3.capture2e(env.merge("JUNIT_REPORT_DIR" => junit_dir), RepoFiles::ATOM_RUN_TESTS, chdir: atom_path)
     end
     assert status.success?, "`rake test` with JUNIT_REPORT_DIR failed in the generated ATOM:\n#{output}"
     reports = Dir[File.join(junit_dir, "*.xml")]

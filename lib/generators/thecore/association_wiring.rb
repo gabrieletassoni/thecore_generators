@@ -86,7 +86,7 @@ module Thecore
 
         target_class_name = attribute.singular_name.camelize
         target_root = Thecore::Generators::WorkspaceContext.model_root_for(
-          class_name: target_class_name, app_root: host_app_root
+          class_name: target_class_name, app_root: host_app_root, atom_dir: atom_dir
         )
         if target_root.nil?
           say_status :skip, "#{target_class_name} is not in app/models of this app or of any ATOM: nothing " \
@@ -190,7 +190,7 @@ module Thecore
         registration = "#{target_class_name}.include #{concern}"
         raise ModelConcernsInitializer::Refused, "no Rails::Application or Rails::Engine class" unless path
 
-        name = path == "config/application.rb" ? "main_app" : File.basename(destination_root).tr("-", "_")
+        name = path == "config/application.rb" ? "main_app" : WorkspaceContext.gem_name_of(destination_root)
         create_file(path, model_concerns_of(path).with(registration, name: name), force: true)
       rescue ModelConcernsInitializer::Refused => e
         say_status :skip, "#{"#{path}: " if path}#{e.message}: add `#{registration}` by hand, in `to_prepare` " \
@@ -238,13 +238,14 @@ module Thecore
       end
 
       def dependency_hint(own_is_atom, target_is_atom, target_root)
-        target_gem_name = File.basename(target_root)
+        target_gem_name = WorkspaceContext.gem_name_of(target_root) unless target_root == host_app_root
 
         if own_is_atom && target_is_atom
           "Add a gem dependency in this ATOM's gemspec, e.g.: spec.add_dependency \"#{target_gem_name}\", \"~> X.Y\""
         elsif !own_is_atom && target_is_atom
           "Add a Gemfile dependency in the host app, e.g.: gem \"#{target_gem_name}\", \"~> X.Y\" " \
-            "(thecore-workspace link #{target_gem_name} tries it from the Workspace's checkout until it is published)"
+            "(thecore-workspace link #{File.basename(target_root)} tries it from the Workspace's checkout until it " \
+            "is published)"
         else
           "The target model lives in the host app; confirm this ATOM is meant to reference host-app " \
             "code directly (no gemspec/Gemfile dependency line applies here)."

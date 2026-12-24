@@ -38,8 +38,8 @@ in the thecore repo, and the Thecore Workspace specs in thecore_devcontainer.
   the invoking process's `Dir.pwd` is inside a host app or an ATOM of its Thecore Workspace
   (`<workspace>/atoms/<atom>/`, next to `<workspace>/apps/<app>`, by gemspec presence — a Ruby port of `thecore_code_extension`'s `workspaceContext.js`).
   When an ATOM is detected, the model/migration/test files land inside that ATOM's own
-  `app/models`/`db/migrate`/`test` instead of the host app's. Pass `--atom=NAME` to
-  override detection explicitly (works independent of `cwd`, e.g. from CI or the host-app
+  `app/models`/`db/migrate`/`test` instead of the host app's. Pass `--atom=NAME` (a folder of
+  `atoms/`, or an ATOM's worktree under `worktrees/`) to override detection explicitly (works independent of `cwd`, e.g. from CI or the host-app
   root).
 - **No concern files by default.** `Api::ModelName`/`RailsAdmin::ModelName` concern files
   are **not** generated (per
@@ -243,10 +243,10 @@ no forge project, no host Gemfile entry (`thecore-workspace add-atom --new` does
   or `.gitlab-ci.yml`), licence gate blocking, publishing to RubyGems or `--gem-host`, and
   `.coverage-floor.yml`; `.rubocop.yml` on the line's cops, `.gitignore`, the empty Behaviour
   inventory, the JUnit report, the slim `CLAUDE.md`;
-- then `rubocop -A` (from the bundle or the installed gems) so the first push is lint-clean.
+- then `rubocop -A` (from the bundle or the installed gems, on this gem's copy of the line's cops) so the first push is lint-clean.
 
-Its own tests, as the line runs them: `cd NAME && bundle install && (cd test/dummy && bin/rails
-db:prepare) && bundle exec rake test`. Details: `docs/agents/atom-generator.md`.
+Its own tests, as the line runs them: `cd NAME && bundle install && (cd test/dummy && env -u
+DATABASE_URL RAILS_ENV=test bin/rails db:create) && env -u DATABASE_URL bundle exec rake test`. Details: `docs/agents/atom-generator.md`.
 
 ### `rails generate thecore:collection_action NAME`
 
@@ -275,8 +275,8 @@ A Ruby port of `thecore_code_extension`'s `checkPractices.js` — audits **Scaff
 and **Actions** (thecore_generators#14, `--fix` included).
 
 ```bash
-rails thecore:check_practices                       # host app + every ATOM in its Workspace's atoms/
-rails thecore:check_practices -- --atom=my_atom      # scope to a single ATOM
+rails thecore:check_practices                       # host app + the ATOMs of its Workspace's atoms/ it bundles
+rails thecore:check_practices -- --atom=my_atom      # scope to a single ATOM (or ATOM worktree), bundled or not
 rails thecore:check_practices -- --json              # structured output for CI/the VS Code extension
 rails thecore:check_practices -- --fix               # apply every fixable violation, no confirmation
 ```
@@ -344,8 +344,8 @@ test and `.gitignore` (Rails' own plus the Workspace's alternative Gemfile pair)
 after the bundle, then `bundle lock --add-checksums` and `rubocop -A`, so the first pipeline is green.
 
 Switches: `THECORE_APP_TEMPLATE_NON_INTERACTIVE` (any value), `THECORE_APP_TEMPLATE_RUN_INSTALLERS`
-(`true`/`false`) and `THECORE_APP_TEMPLATE_FORGE` (`github`/`gitlab`), both required non-interactively
-and asked otherwise, `THECORE_APP_TEMPLATE_LICENCE` (SPDX, default `MIT`). Details:
+(`true`/`false`), `THECORE_APP_TEMPLATE_FORGE` (`github`/`gitlab`) and `THECORE_APP_TEMPLATE_LICENCE` (an
+SPDX id or expression, or `proprietary`), all three required non-interactively and asked otherwise. Details:
 `docs/agents/app-template.md`.
 
 ## Installation

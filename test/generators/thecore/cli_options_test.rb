@@ -74,6 +74,24 @@ module Thecore
                    "nothing may be written outside the Workspace's atoms/"
       end
 
+      test 'GEN-079 a model generated for an ATOM worktree lands and is wired there, under the gem\'s name' do
+        worktree = File.join(@ws, 'worktrees', 'my_atom-42')
+        [worktree, File.join(@ws, 'atoms', 'my_atom')].each do |dir|
+          FileUtils.mkdir_p([File.join(dir, 'app', 'models'), File.join(dir, 'lib', 'my_atom')])
+          FileUtils.touch([File.join(dir, 'my_atom.gemspec'), File.join(dir, 'app', 'models', 'foo.rb')])
+          File.write(File.join(dir, 'lib', 'my_atom', 'engine.rb'),
+                     "module MyAtom\n  class Engine < ::Rails::Engine\n  end\nend\n")
+        end
+
+        output = quietly_start(Thecore::Generators::ModelGenerator,
+                               ['Bar', 'foo:references', '--atom=my_atom-42', '--non-interactive'])
+
+        assert File.exist?(File.join(worktree, 'app/models/bar.rb')), output
+        assert_match(/initializer .my_atom\.model_concerns./, File.read(File.join(worktree, 'lib/my_atom/engine.rb')))
+        assert_no_match(/Cross-boundary/, output)
+        assert_not File.exist?(File.join(@ws, 'atoms', 'my_atom', 'app', 'models', 'bar.rb'))
+      end
+
       test 'GEN-010 only plain names resolve: WorkspaceContext and check_practices refuse the others' do
         %w[../x a/b .hidden /abs].each do |name|
           assert_raises(Thor::Error, name) do

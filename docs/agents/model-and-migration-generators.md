@@ -78,9 +78,16 @@ process's `Dir.pwd` instead.
   tmp `destination_root` nested inside it) is ignored, otherwise every generated file would be
   redirected out of `destination_root` into that enclosing directory. For a real `rails
   generate` the app root is always an ancestor of cwd, so the normal outcome is unchanged.
-- **`model_root_for(class_name:, app_root:)`** — a different lookup, used only by
+- **ATOM worktrees** (GEN-079) — `<workspace>/worktrees/<atom>-<ticket>/`, a checkout with exactly one
+  `*.gemspec` and no `config/application.rb` (`atom_worktree?`), is a target by `--atom=<folder>` (after
+  `atoms/<folder>`) and by cwd, never listed by `all_atom_dirs`. `gem_name_of(atom_dir)` gives the gem's
+  name from the gemspec: a worktree's folder is not named after it.
+- **`HostBundle`** (`host_bundle.rb`) — the gems an app's bundle resolves, read from its lock
+  (`Gemfile.workspace.lock` while an ATOM is linked, else `Gemfile.lock`): the action generators'
+  `thecore_ui_rails_admin` check and check_practices' scope.
+- **`model_root_for(class_name:, app_root:, atom_dir: nil)`** — a different lookup, used only by
   `AssociationWiring` (below): given a model's class name, finds which app/ATOM its
-  `app/models/<name>.rb` file actually lives under (host app's own `app/models` first, then each
+  `app/models/<name>.rb` file actually lives under (host app's own `app/models` first, then the ATOM being generated into, then each
   valid ATOM of the app's Workspace `atoms/`, alphabetically). Returns the absolute app/ATOM root, or
   `nil` if the model doesn't exist anywhere yet — `AssociationWiring` then wires nothing
   (thecore_generators#35).

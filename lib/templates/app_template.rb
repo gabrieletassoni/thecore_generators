@@ -10,18 +10,19 @@
 # Run from the installed gem (`thecore-workspace add-app --new` does, from the version the dev image
 # pins), never from a URL of a moving branch:
 #
-#   THECORE_APP_TEMPLATE_FORGE=github rails new myapp --database=postgresql \
+#   THECORE_APP_TEMPLATE_FORGE=github THECORE_APP_TEMPLATE_LICENCE=MIT rails new myapp --database=postgresql \
 #     -m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"
 
 require File.expand_path("../generators/thecore/app_template_settings", __dir__)
+require File.expand_path("../generators/thecore/line_rubocop", __dir__)
 
 # --- The switches, before anything is written (thecore_generators#23/#47/#57) ---------------------
 # Thecore::Generators::AppTemplateSettings reads them: THECORE_APP_TEMPLATE_NON_INTERACTIVE (explicit
 # only, never guessed from a missing TTY, since `rails new` gives the template a pipe for stdin also
 # when a person answers), THECORE_APP_TEMPLATE_RUN_INSTALLERS (true/false: the installer chain),
 # THECORE_APP_TEMPLATE_FORGE (github/gitlab: the CI file) and THECORE_APP_TEMPLATE_LICENCE (the app's
-# own SPDX licence, default MIT, which its SBOM declares). Non-interactively the first two are
-# required; interactively an unset one is asked. A wrong value aborts before any write.
+# own licence, which its SBOM declares: an SPDX id or expression, or `proprietary`). Non-interactively
+# all three are required; interactively an unset one is asked. A wrong value aborts before any write.
 settings = Thecore::Generators::AppTemplateSettings
 repo_files = Thecore::Generators::RepoFiles
 begin
@@ -39,6 +40,12 @@ if run_setup_now.nil?
 end
 forge ||= repo_files.forge(ask("Which forge will host this app (its CI is written for it)?",
                                limited_to: repo_files::FORGES))
+until licence
+  answer = ask("Which licence does this app have (an SPDX id such as MIT, or proprietary)?")
+  abort("No licence given for this app -- aborting the app template") if answer.nil?
+  licence = repo_files.licence(answer)
+  say_status :error, "#{answer.inspect} is neither an SPDX id or expression nor `proprietary`", :red unless licence
+end
 
 # --- Core Gemfile stack ------------------------------------------------------
 # Always added, uncommented — every Thecore host app needs these (see thecore's own
@@ -284,12 +291,13 @@ end
   path = File.join(destination_root, dir)
   remove_dir dir if File.directory?(path) && Dir.empty?(path)
 end
-create_file "CLAUDE.md", repo_files.app_claude_md(repo_name, forge, licence), force: true
+create_file "CLAUDE.md", repo_files.app_claude_md(app_name: repo_name, forge: forge, licence: licence), force: true
 create_file "MIT-LICENSE", repo_files.mit_licence("the #{repo_name} authors"), skip: true if licence == "MIT"
-repo_files.app_ci(forge, repo_name, licence).each { |path, content| create_file path, content, force: true }
-create_file ".rubocop.yml", repo_files.rubocop_yml(:app), force: true
-create_file ".rubocop", "--ignore-parent-exclusion\n", force: true
-create_file ".coverage-floor.yml", repo_files.coverage_floor_yml, force: true
+repo_files.app_ci(app_name: repo_name, forge: forge, licence: licence).each do |path, content|
+  create_file path, content, force: true
+end
+Thecore::Generators::LineRubocop.files(:app).each { |path, content| create_file path, content, force: true }
+create_file ".coverage-floor.yml", repo_files.coverage_floor_yml(:app), force: true
 create_file "version", "0.1.0\n", skip: true
 # A new app has no tests of its own, so its first pipeline would measure no coverage: this smoke test
 # boots the app (eager-loaded in CI) and asks its health check, so the floor has something to hold.
@@ -360,8 +368,8 @@ after_bundle do
   # The line's SBOM job reads the sha256 of every gem from the committed Gemfile.lock (its CHECKSUMS).
   abort("bundle lock --add-checksums failed -- aborting the app template") unless bundle_command("lock --add-checksums")
   # Rails' and the installers' files follow Rails' style, not the line's cops: autocorrected, so the
-  # first pipeline's lint job is green.
-  next if bundle_command("exec rubocop -A --format quiet")
+  # first pipeline's lint job is green. The line's base is read from this gem, never downloaded.
+  next if Thecore::Generators::LineRubocop.autocorrect(:app) { |arguments| bundle_command("exec rubocop #{arguments}") }
 
   say_status :lint, "rubocop left offences: fix them before the first push (the ATOM CI line lints every push)", :yellow
 end

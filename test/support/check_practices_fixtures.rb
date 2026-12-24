@@ -67,8 +67,12 @@ module CheckPracticesFixtures
     write_fixture("config/initializers/assets.rb", "Rails.application.config.assets.precompile += %w( foo.js )\n")
   end
 
-  def build_atom_fixture!(name)
+  # An ATOM of the stand-in Workspace, in the bundle of the app (test/dummy's Gemfile.lock) unless told.
+  def build_atom_fixture!(name, bundled: true)
     write_fixture("atoms/#{name}/#{name}.gemspec", "")
+    @bundled_atoms = [*@bundled_atoms, name] if bundled
+    specs = Array(@bundled_atoms).map { |atom| "    #{atom} (1.0.0)\n" }.join
+    write_fixture("Gemfile.lock", "GEM\n  remote: https://rubygems.org/\n  specs:\n#{specs}")
   end
 
   def write_fixture(relative_path, content)

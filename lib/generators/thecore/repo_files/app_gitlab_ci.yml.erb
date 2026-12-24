@@ -30,7 +30,7 @@ workflow:
     ATOM_CI_SBOM_SUPPLIER: $CI_PROJECT_ROOT_NAMESPACE
   before_script:
     - |
-      ref="$(sed -nE 's#.*raw\.githubusercontent\.com/gabrieletassoni/thecore/(.+)/ci/versions\.yml.*#\1#p' "${CI_CONFIG_PATH:-.gitlab-ci.yml}" | head -n 1)"
+      ref="$(sed -nE 's#.*raw\.githubusercontent\.com/<%= LINE_REPO %>/(.+)/ci/versions\.yml.*#\1#p' "${CI_CONFIG_PATH:-.gitlab-ci.yml}" | head -n 1)"
       if [ -z "$ref" ]; then echo "No ci/versions.yml include found in ${CI_CONFIG_PATH:-.gitlab-ci.yml}"; exit 1; fi
       echo "ATOM CI line ref: $ref"
       rm -rf .atom-ci

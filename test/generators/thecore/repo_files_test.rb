@@ -66,8 +66,12 @@ module Thecore
         assert_equal 'gitlab', RepoFiles.forge('gitlab')
         assert_nil RepoFiles.forge('bitbucket')
         assert_nil RepoFiles.forge(nil)
-        assert_raises(ArgumentError) { RepoFiles.app_ci('bitbucket', 'my_app', 'MIT') }
-        assert_raises(ArgumentError) { RepoFiles.atom_ci('bitbucket', 'my_atom', 'rubygems.org') }
+        assert_raises(ArgumentError) { RepoFiles.app_ci(app_name: 'my_app', forge: 'bitbucket', licence: 'MIT') }
+        assert_raises(ArgumentError) do
+          RepoFiles.atom_ci(gem_name: 'my_atom', forge: 'bitbucket', gem_host: 'rubygems.org')
+        end
+        assert_raises(ArgumentError) { RepoFiles.app_ci_file('bitbucket') }
+        assert_raises(ArgumentError) { RepoFiles.atom_ci_file(nil) }
       end
 
       test 'GEN-078 the gem ships every file RepoFiles writes' do

@@ -6,8 +6,8 @@ Rails-native generators for Thecore 3 apps and ATOMs. It hooks Rails' own `rails
 
 ```
 lib/thecore_generators/       railtie.rb (ORM registration + rake tasks), check_practices.rb, reloadable_extensions.rb (also run alone by the ATOM CI line), version.rb
-lib/generators/thecore/       workspace_context.rb, atom_aware.rb, exit_on_failure.rb, association_wiring.rb, model_concerns_initializer.rb, companion_files.rb, locale_files.rb,
-                              action_companion.rb, tty_detection.rb, repo_files.rb + repo_files/ (the files a new repo gets),
+lib/generators/thecore/       workspace_context.rb, host_bundle.rb, atom_aware.rb, exit_on_failure.rb, association_wiring.rb, model_concerns_initializer.rb, companion_files.rb, locale_files.rb,
+                              action_companion.rb, tty_detection.rb, repo_files.rb + repo_files/ (the files a new repo gets), line_rubocop.rb,
                               app_template_settings.rb,
                               model/, migration/, root_action/, member_action/, collection_action/, atom/
 lib/templates/app_template.rb the `rails new -m` App template
@@ -23,7 +23,7 @@ docs/BEHAVIOUR_INVENTORY.md   Behaviour inventory (thecore ADR 0013) and Optiona
 | --- | --- |
 | Model/migration hook, `WorkspaceContext`, `AtomAware`, concern flags, `AssociationWiring`, key invariants | `docs/agents/model-and-migration-generators.md` |
 | `CompanionFiles`, `ActionCompanion`, Root/Member/Collection action generators | `docs/agents/action-generators.md` |
-| `thecore:atom` (`AtomGenerator`, `thecore-atom`), `RepoFiles` | `docs/agents/atom-generator.md` |
+| `thecore:atom` (`AtomGenerator`, `thecore-atom`), `RepoFiles`, `LineRubocop` | `docs/agents/atom-generator.md` |
 | `thecore:check_practices` (`Thecore::CheckPractices`, `--fix`) | `docs/agents/check-practices.md` |
 | App template (`rails new -m`, its switches, the files it writes, S3) | `docs/agents/app-template.md` |
 | Test infrastructure, key test files, pins | `docs/agents/testing.md` |
@@ -44,12 +44,12 @@ docs/BEHAVIOUR_INVENTORY.md   Behaviour inventory (thecore ADR 0013) and Optiona
 - Any test that invokes a rake task in-process must rescue `SystemExit`.
 - A generator test that shells out to `rails new`/`rails plugin new` must not run under this repo (or the host backend) tree: `exe/rails` walks up to the nearest `bin/rails`.
 - Only raise a Gemfile floor in the App template to a version already published on RubyGems; an ATOM is pinned `~> MAJOR.MINOR` only (the line's pins job).
-- The generators fetch nothing: what they write ships in the gem (`lib/generators/thecore/repo_files/`), and the tests run every `rails new`/`thecore-atom` with `test/support/offline.rb` preloaded to prove it.
+- The generators fetch nothing: what they write ships in the gem (`lib/generators/thecore/repo_files/`), and the tests run every `rails new`/`thecore-atom` with `test/support/offline.rb` preloaded to prove it: no connection may even be attempted. `repo_files/line_rubocop.yml` is the line's `ci/rubocop.yml`, for the offline autocorrect: a test compares the two.
 - Details and reasons for all of these: `docs/agents/model-and-migration-generators.md` and the topic files above.
 
 ## Tests
 
-**Postgres-only**, never SQLite: `test/dummy` runs on PostgreSQL (`PG*` env vars, default `db`/`5432`/`postgres`/`postgres`), and `test/dummy/config/boot.rb` forces the database to `thecore_generators_<RAILS_ENV>`, so a run never touches the host app's DB. The Gemfile holds only `gemspec` and the dev/test gems: `pg`, `minitest ~> 5.25`, `minitest-reporters`, and `rubocop` 1.93.0 / `rubocop-rails` 2.38.0, pinned to the ATOM CI line's `ci/versions.yml` for the `thecore:atom` end-to-end tests (move them with the line). Every runtime dependency, Rails included (`>= 8.1, < 8.2`), is in the gemspec. `Gemfile.lock` is never committed. The default suite has no skipped tests; the opt-in seams below are defined only when their variable is set. The `thecore:atom` end-to-end tests (the generated ATOM's own `bundle install`) and the App template's `cable.yml` comparison need the network; generating itself never does.
+**Postgres-only**, never SQLite: `test/dummy` runs on PostgreSQL (`PG*` env vars, default `db`/`5432`/`postgres`/`postgres`), and `test/dummy/config/boot.rb` forces the database to `thecore_generators_<RAILS_ENV>`, so a run never touches the host app's DB. The Gemfile holds only `gemspec` and the dev/test gems: `pg`, `minitest ~> 5.25`, `minitest-reporters`, and `rubocop` 1.93.0 / `rubocop-rails` 2.38.0, pinned to the ATOM CI line's `ci/versions.yml` for the `thecore:atom` end-to-end tests (move them with the line). Every runtime dependency, Rails included (`>= 8.1, < 8.2`), is in the gemspec. `Gemfile.lock` is never committed. The default suite has no skipped tests; the opt-in seams below are defined only when their variable is set. The `thecore:atom` end-to-end tests (the generated ATOM's own `bundle install`) and the comparisons of the App template's `cable.yml` and of the line's rubocop base need the network; generating itself never does.
 
 ```bash
 bundle install
@@ -81,7 +81,7 @@ Europe/Rome, `schedule:`) and at release, the line runs:
 - **practices**: this gem's own reloadable classes check (thecore ADR 0020), report-only for now.
 - **licences**: the licence gate on the SBOM, **blocking** (`licence-gate: blocking`).
 
-When the ATOM CI line's versions or jobs change, move `RepoFiles`' constants and templates with it
+When the ATOM CI line's versions or jobs change, move `RepoFiles`' constants and templates and `repo_files/line_rubocop.yml` with it
 (`docs/agents/app-template.md`). Release: bump `lib/thecore_generators/version.rb` (currently `3.24.0`) and `CHANGELOG.md`, and push
 to `release/3`. The line's publish job runs only on `release/3`, only when every job above is green
 and only for a version with no tag yet: it verifies the SBOM, pushes the gem to RubyGems.org
