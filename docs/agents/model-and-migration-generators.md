@@ -222,7 +222,10 @@ For each `references` attribute found:
 2. **Association line** — `has_many :<owning_table_name>` or
    `has_one :<owning_table_name.singularize>`.
 3. **Write the target concern** (`write_target_concern`) — `config/initializers/concern_<target_model>.rb`,
-   module `Concern<TargetModel>`. If the file doesn't exist yet, it's created with a
+   module `<Owner>Concern<TargetModel>` (`ConcernModule.name_for`, GEN-082): `MainApp` for a host app, the
+   camelized gem name for an ATOM, the target without `::` (`VehicleRegistryConcernVehicle`). With one name for every
+   owner, an app and an ATOM extending the same model reopened the same module, and the boot stopped with
+   `MultipleIncludedBlocks`. If the file doesn't exist yet, it's created with a
    **generator-maintained header comment** (`HEADER_COMMENT`) explicitly warning "Do not
    hand-edit the generated section: a future generator run may append to it again, and hand
    edits are not accounted for" — plus an `extend ActiveSupport::Concern` / `included do ... end`
@@ -231,9 +234,11 @@ For each `references` attribute found:
    first checks whether that exact line (anchored, whitespace-tolerant) is already present and
    `say_status :skip` instead of duplicating it. A second, later migration adding a *different*
    reference to the *same* target model appends into the same existing concern file rather than
-   creating a second one.
+   creating a second one. An existing file keeps the module it defines, `Concern<TargetModel>` before
+   3.24.0 (`ConcernModule.defined_in`, GEN-083), and that name is the one registered; with no
+   `included do` block in it, nothing is written nor registered.
 4. **Register the concern** (`register_concern`, thecore ADR 0020) — `TargetModel.include
-   ConcernTargetModel` goes at the top of the `to_prepare` block of the `<name>.model_concerns`
+   <the concern>` goes at the top of the `to_prepare` block of the `<name>.model_concerns`
    initializer, in the `Rails::Application` class of `config/application.rb` or the `Rails::Engine`
    class of `lib/**/engine.rb` (`ModelConcernsInitializer`, source text in and out, read with Prism). Missing, the initializer is added at the end of the
    class, `after: "thecore_backend_commons.default_modules"`. The block runs at boot and after every

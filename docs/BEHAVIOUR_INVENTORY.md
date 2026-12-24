@@ -204,8 +204,8 @@ created without any warning, exit 0. The three action generators declare `--non-
 `Thecore::Generators::AssociationWiring` (`lib/generators/thecore/association_wiring.rb`, ADR 0003),
 included by both the model and the migration generator and called after `create_migration_file`:
 for each `references`/`belongs_to` attribute it writes the inverse association into
-`config/initializers/concern_<target>.rb` (module `Concern<Target>`) of the invoking app or ATOM and
-registers `<Target>.include Concern<Target>` in the `<name>.model_concerns` initializer of the app's
+`config/initializers/concern_<target>.rb` (module `<Owner>Concern<Target>`, GEN-082) of the invoking app or ATOM and
+registers `<Target>.include <Owner>Concern<Target>` in the `<name>.model_concerns` initializer of the app's
 class or the ATOM's engine (since 3.23.0; thecore ADR 0020). Polymorphic
 references and targets found nowhere are not wired (#35).
 Its `--non-interactive` option and the TTY check decide whether it asks the cardinality. Callers:
@@ -224,27 +224,29 @@ calls the module directly. Probed by `bin/rails g` in a scratch host (non-intera
 | GEN-021 | host contract | confirmed | `test/generators/thecore/workspace_context_test.rb` |
 | GEN-022 | other | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 | GEN-023 | other | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-082 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-083 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 
 **GEN-015 The inverse side is written into a generator-owned concern.** Given an app with
 `app/models/foo.rb`, when `bin/rails g model Bar foo:references` (non-interactive), then it creates
 `config/initializers/concern_foo.rb`: the seven-line `HEADER_COMMENT` ("This file is maintained by
-thecore_generators … Do not hand-edit the generated section …"), then `module ConcernFoo` /
+thecore_generators … Do not hand-edit the generated section …"), then `module MainAppConcernFoo` /
 `extend ActiveSupport::Concern` / `included do` / `has_many :bars` / `end`; at the end of the class in
 `config/application.rb` it adds `initializer "main_app.model_concerns", after:
 "thecore_backend_commons.default_modules" do |app|` with an `app.config.to_prepare do` block holding
-`Foo.include ConcernFoo`, and a comment that says why. `after_initialize.rb` is not touched. Changed in
+`Foo.include MainAppConcernFoo`, and a comment that says why. `after_initialize.rb` is not touched. Changed in
 3.23.0 (private ticket 7868): before it, the registration went into `after_initialize.rb`.
 
 **GEN-016 Later references add lines, never duplicates.** Given that concern, when
 `bin/rails g model Baz foo:references`, then `    has_many :bazs` is inserted right after
 `included do` (newest first, above `has_many :bars`) and `config/application.rb` keeps a single
-`Foo.include ConcernFoo`; re-running a generator whose line is already there prints
+`Foo.include MainAppConcernFoo`; re-running a generator whose line is already there prints
 `skip  config/initializers/concern_foo.rb already has \`has_many :bars\`` and writes nothing.
 
 **GEN-017 The owning name comes from the table.** Given the same app, when
 `bin/rails g migration AddFooToQux foo:references`, then `    has_many :quxes` is added to
-`ConcernFoo` (table name from the migration name); `owner:belongs_to` is wired like `references`
-(`ConcernOwner`, when `Owner` exists); `bin/rails g model Comment foo:references` wires it through the
+`MainAppConcernFoo` (table name from the migration name); `owner:belongs_to` is wired like `references`
+(`MainAppConcernOwner`, when `Owner` exists); `bin/rails g model Comment foo:references` wires it through the
 model generator's own migration. With `--no-migration` (`bin/rails g model Rec2 foo:references
 --no-migration`) nothing is wired.
 
@@ -293,6 +295,26 @@ reuses it. Given an ATOM, then the class is the one in `lib/**/engine.rb` and th
 `<atom>.model_concerns`. Given no `Rails::Application` or `Rails::Engine` class, or a class or a block
 written on one line, then the concern is still written and a `skip` status line gives the reason and
 the line to add by hand.
+
+**GEN-082 An app and its ATOMs can each extend the same model.** Given an app and an ATOM, or two
+ATOMs, that each reference `Vehicle`, then the app boots, and reloads, with every association. The
+concern's module is `<Owner>Concern<Target>` (`ConcernModule`): the owner is `MainApp` in a host app,
+whatever its name or folder, and the camelized gem name (the gemspec's, not the folder's; any run of
+other characters is a word break) in an ATOM; the target is the model's class without `::`. So
+`MainAppConcernVehicle`, `VehicleRegistryConcernVehicle` (gem `vehicle_registry`),
+`FuelCardsConcernRegistryVehicle` (gem `fuel_cards`, model `Registry::Vehicle`). `Concern` between the
+two keeps `vehicle` + `RegistryPost` apart from `vehicle_registry` + `Post`. The file stays
+`config/initializers/concern_<target>.rb`: each app or ATOM loads its own by full path. Changed in 3.24.0
+(#57): before it, the module was `Concern<Target>` for every owner, and the second one stopped the boot
+with `ActiveSupport::Concern::MultipleIncludedBlocks`; a namespaced target gave
+`ConcernRegistry::Vehicle`, a `NameError` at boot.
+
+**GEN-083 An existing concern file keeps its module.** Given a `concern_<target>.rb` that defines
+`ConcernFoo` (written before 3.24.0), or any other module with an `included do` block, nested or renamed
+by hand, then a new association is added to that module, its registration is not repeated, and a missing
+one names that module: nothing to migrate. Given a file with no such block, nothing is written nor registered, and a yellow
+`skip` status names the association to add by hand. Since 3.24.0 (#57): before it, the registration
+always named `Concern<Target>`, defined or not.
 
 ## Action generators
 

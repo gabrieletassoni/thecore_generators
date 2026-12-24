@@ -4,7 +4,7 @@ require 'prism'
 
 module Thecore
   module Generators
-    # Adds a registration (`Post.include ConcernPost`) to the `<name>.model_concerns` initializer of
+    # Adds a registration (`Post.include MainAppConcernPost`) to the `<name>.model_concerns` initializer of
     # the Rails::Application or Rails::Engine class of a Ruby source, adding the initializer when
     # missing (thecore ADR 0020). Pure text in, text out.
     #
