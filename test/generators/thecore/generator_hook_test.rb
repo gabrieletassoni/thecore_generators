@@ -36,11 +36,13 @@ module Thecore
         end
       end
 
-      test "GEN-012 everything else is ActiveRecord's: same model content, --no-migration writes no migration" do
+      test "GEN-012 everything else is ActiveRecord's: same model code, --no-migration writes no migration" do
         run_generator ['Rec', 'note:string', '--no-migration']
 
         assert_no_migration 'db/migrate/create_recs.rb'
-        assert_file 'app/models/rec.rb', "class Rec < ApplicationRecord\nend\n"
+        assert_file 'app/models/rec.rb' do |content|
+          assert_equal "class Rec < ApplicationRecord\nend\n", content.lines.grep_v(/^\s*(#|$)/).join
+        end
         assert_file 'test/models/rec_test.rb', /class RecTest < ActiveSupport::TestCase/
       end
     end

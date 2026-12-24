@@ -7,7 +7,7 @@ Rails-native generators for Thecore 3 apps and ATOMs. It hooks Rails' own `rails
 ```
 lib/thecore_generators/       railtie.rb (ORM registration + rake tasks), check_practices.rb, reloadable_extensions.rb (also run alone by the ATOM CI line), version.rb
 lib/generators/thecore/       workspace_context.rb, host_bundle.rb, atom_aware.rb, exit_on_failure.rb, association_wiring.rb, concern_module.rb, model_concerns_initializer.rb, companion_files.rb, locale_files.rb,
-                              action_companion.rb, tty_detection.rb, repo_files.rb + repo_files/ (the files a new repo gets), line_rubocop.rb,
+                              action_companion.rb, lint_ready.rb, unresolved_fixture.rb, tty_detection.rb, repo_files.rb + repo_files/ (the files a new repo gets), line_rubocop.rb,
                               app_template_settings.rb,
                               model/, migration/, root_action/, member_action/, collection_action/, atom/
 lib/templates/app_template.rb the `rails new -m` App template
@@ -37,7 +37,7 @@ docs/BEHAVIOUR_INVENTORY.md   Behaviour inventory (thecore ADR 0013) and Optiona
 - **`Dir.pwd` cannot be trusted for ATOM detection from a spawned child process**: any caller that shells out to `rails generate` (CI, an editor extension, a rake task) must pass `--atom=NAME` explicitly.
 - **Always pass `--non-interactive` from a non-interactive caller**; the TTY guard in `AssociationWiring` is a fallback, not the contract.
 - **Never hand-edit the generated section of a per-model concern** (below `HEADER_COMMENT`): a later generator run may append into it again.
-- `--with-api-concern`/`--with-admin-concern` output is byte-identical to the old `addModel.js` templates; `lib/generators/thecore/model/templates/*.tt` is the single source of truth.
+- Every Ruby file the action, model and migration generators write passes the ATOM CI line's cops without `rubocop -A` (GEN-084, `generated_lint_test.rb`). `LintReady` does it for what Rails' own templates and `lib/generators/thecore/model/templates/*.tt` write.
 - The Gemfile holds only `gemspec` and dev/test gems; the Dummy app bundles no other ATOM (thecore ADR 0012/0014). A test that needs another gem's behaviour belongs in that gem's suite.
 - Every generator class `extend`s `Thecore::Generators::ExitOnFailure` (`exit_on_failure.rb`): a guard's `Thor::Error` prints its message and exits 1 (#32); callers (the VS Code extension) treat a non-zero exit as a failure. A new generator class extends it too.
 - Thor task methods must be defined directly in each generator class body, never moved into an included module (Thor only discovers methods defined there).

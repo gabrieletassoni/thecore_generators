@@ -42,6 +42,8 @@ module Thecore
     #   - `destination_root`/`host_app_root` — Thecore::Generators::AtomAware
     module AssociationWiring
       HEADER_COMMENT = <<~RUBY.freeze
+        # frozen_string_literal: true
+
         # This file is maintained by thecore_generators (migration generator's
         # inverse-association wiring - see
         # docs/adr/0003-migration-driven-inverse-association-wiring.md in the
@@ -170,7 +172,7 @@ module Thecore
 
       def create_concern_file(concern_path, concern_module_name, association_line)
         content = <<~RUBY
-          #{HEADER_COMMENT}
+          #{HEADER_COMMENT.chomp}
           module #{concern_module_name}
             extend ActiveSupport::Concern
 
@@ -192,7 +194,8 @@ module Thecore
           return
         end
 
-        insert_into_file(concern_path, "    #{association_line}\n", after: /included do\n/)
+        indent = content[/^( *)included do\n/, 1]
+        insert_into_file(concern_path, "#{indent}  #{association_line}\n", after: /included do\n/)
       end
 
       # Registers the concern in the `<name>.model_concerns` initializer of the app's class

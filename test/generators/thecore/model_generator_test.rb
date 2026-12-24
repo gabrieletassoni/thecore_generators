@@ -67,8 +67,8 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
       assert_match(/include RailsAdmin::Foo/, content)
     end
 
-    assert_file "app/models/concerns/api/foo.rb", /module Api::Foo/
-    assert_file "app/models/concerns/rails_admin/foo.rb", /module RailsAdmin::Foo/
+    assert_file "app/models/concerns/api/foo.rb", /^module Api\n  # .+\n  module Foo\n/
+    assert_file "app/models/concerns/rails_admin/foo.rb", /^module RailsAdmin\n  # .+\n  module Foo\n/
     assert_no_file "app/models/concerns/endpoints/foo.rb"
 
     assert_migration "db/migrate/create_foos.rb", /create_table :foos/
@@ -82,7 +82,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
       assert_match(/include Api::Foo/, content)
       refute_match(/include RailsAdmin::Foo/, content)
     end
-    assert_file "app/models/concerns/api/foo.rb", /module Api::Foo/
+    assert_file "app/models/concerns/api/foo.rb", /^module Api\n  # .+\n  module Foo\n/
     assert_no_file "app/models/concerns/rails_admin/foo.rb"
   end
 
@@ -94,7 +94,7 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
       assert_match(/include RailsAdmin::Foo/, content)
     end
     assert_no_file "app/models/concerns/api/foo.rb"
-    assert_file "app/models/concerns/rails_admin/foo.rb", /module RailsAdmin::Foo/
+    assert_file "app/models/concerns/rails_admin/foo.rb", /^module RailsAdmin\n  # .+\n  module Foo\n/
   end
 
   test "GEN-007 --atom=NAME overrides placement into that ATOM independent of cwd" do
@@ -145,10 +145,10 @@ class Thecore::Generators::ModelGeneratorTest < Rails::Generators::TestCase
   test "GEN-005 a namespaced model gets its concern includes after the full class name" do
     run_generator ["Admin::Widget", "name:string", "--with-api-concern", "--with-admin-concern"]
 
-    assert_file "app/models/concerns/api/admin/widget.rb", /module Api::Admin::Widget/
-    assert_file "app/models/concerns/rails_admin/admin/widget.rb", /module RailsAdmin::Admin::Widget/
+    assert_file "app/models/concerns/api/admin/widget.rb", /^module Api\n  module Admin\n    # .+\n    module Widget\n/
+    assert_file "app/models/concerns/rails_admin/admin/widget.rb", /^module RailsAdmin\n  module Admin\n    # .+\n    module Widget\n/
     assert_file "app/models/admin/widget.rb" do |content|
-      assert_match(/^class Admin::Widget < ApplicationRecord\n  include Api::Admin::Widget\n  include RailsAdmin::Admin::Widget\n/, content)
+      assert_match(/^module Admin\n  # .+\n  class Widget < ApplicationRecord\n    include Api::Admin::Widget\n    include RailsAdmin::Admin::Widget\n/, content)
     end
   end
 end

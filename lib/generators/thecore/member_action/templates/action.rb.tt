@@ -1,23 +1,24 @@
-RailsAdmin::Config::Actions.add_action "<%= file_name %>", :base, :member do
-    link_icon 'fas fa-file'
-    http_methods [:get, :patch]
-    # Shown only to the users authorized for it: RailsAdmin's default. To narrow it further, use a
-    # block, which RailsAdmin runs at every request. Example: only for the User model:
-    # visible do
-    #   authorized? && bindings[:object].is_a?(::User)
-    # end
-    # Adding the controller which is needed to compute calls from the ui
-    controller do
-        proc do
-            # if it's a form submission, then update the password
-            if !request.xhr? && request.patch?
-                flash[:success] = I18n.t("Successfully clicked on sample action")
-                # Redirect to the object
-                redirect_to index_path(model_name: @abstract_model.to_param)
-            elsif request.xhr? && request.get?
-                # Return a json response
-                render json: { message: "Hello from <%= file_name %>" }, status: :ok
-            end
-        end
+# frozen_string_literal: true
+
+RailsAdmin::Config::Actions.add_action '<%= file_name %>', :base, :member do
+  link_icon 'fas fa-file'
+  http_methods %i[get patch]
+  # Shown only to the users authorized for it: RailsAdmin's default. To narrow it further, use a
+  # block, which RailsAdmin runs at every request. Example: only for the User model:
+  # visible do
+  #   authorized? && bindings[:object].is_a?(::User)
+  # end
+  controller do
+    # RailsAdmin runs this proc at every request, in its controller
+    proc do
+      if !request.xhr? && request.patch?
+        # The view's form was submitted
+        flash[:success] = I18n.t('Successfully clicked on sample action')
+        redirect_to index_path(model_name: @abstract_model.to_param)
+      elsif request.xhr? && request.get?
+        # The view's button was clicked
+        render json: { message: 'Hello from <%= file_name %>' }, status: :ok
+      end
     end
+  end
 end

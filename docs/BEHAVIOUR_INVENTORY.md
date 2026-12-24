@@ -116,19 +116,21 @@ or `app/models/concerns/endpoints/foo.rb` is written and `app/models/foo.rb` has
 
 **GEN-004 Opt-in concern templates.** Given the same app, when `bin/rails g model Bar
 foo:references --with-api-concern --with-admin-concern`, then `app/models/concerns/api/bar.rb`
-is `module Api::Bar` with `cattr_accessor :json_attrs` and
+is `module Bar` nested in `module Api` with `cattr_accessor :json_attrs` and
 `self.json_attrs = ::ModelDrivenApi.smart_merge (json_attrs || {}), {}`,
-`app/models/concerns/rails_admin/bar.rb` is `module RailsAdmin::Bar` with
+`app/models/concerns/rails_admin/bar.rb` is `module Bar` nested in `module RailsAdmin` with
 `navigation_label I18n.t('admin.registries.label')` and `navigation_icon 'fa fa-file'`, and
 `app/models/bar.rb` reads `class Bar < ApplicationRecord` / `  include Api::Bar` /
-`  include RailsAdmin::Bar` / `  belongs_to :foo`. Each flag alone writes only its own file and line.
+`  include RailsAdmin::Bar` / an empty line / `  belongs_to :foo`. Each flag alone writes only its own file and
+line. Nested, and commented, since 3.24.0 (GEN-084).
 
 **GEN-005 Namespaced model with concern flags.** Given the same app, when `bin/rails g model
 Admin::Widget name:string --with-api-concern --with-admin-concern`, then
-`app/models/concerns/api/admin/widget.rb` (`module Api::Admin::Widget`) and
-`app/models/concerns/rails_admin/admin/widget.rb` (`module RailsAdmin::Admin::Widget`) are created
-and `app/models/admin/widget.rb` reads `class Admin::Widget < ApplicationRecord` /
-`  include Api::Admin::Widget` / `  include RailsAdmin::Admin::Widget`, exit 0. Fixed in 3.21.0
+`app/models/concerns/api/admin/widget.rb` (`Api::Admin::Widget`) and
+`app/models/concerns/rails_admin/admin/widget.rb` (`RailsAdmin::Admin::Widget`) are created
+and `app/models/admin/widget.rb` reads `class Widget < ApplicationRecord` / `  include Api::Admin::Widget` /
+`  include RailsAdmin::Admin::Widget`, nested in `module Admin`, exit 0. When an `Admin` model exists (a
+class), the compact `class Admin::Widget` stays: reopening it as a module would stop the boot. Fixed in 3.21.0
 (#33): before it, the include anchor was the last name segment (`class Widget <`), so no include was
 written and Thor printed `File unchanged!`.
 
@@ -185,8 +187,8 @@ worktree before the `atoms/` checkout. An app's worktree is never an ATOM. Workt
 named or entered: `all_atom_dirs` and check_practices' default scan never list them. New in 3.24.0 (#57).
 
 **GEN-012 Everything else is ActiveRecord's.** Given any attribute syntax ActiveRecord accepts,
-then the model, migration and test contents are ActiveRecord's own unchanged templates (the hook
-calls `super`); `rails g model Rec note:string --no-migration` writes no migration.
+then the model, migration and test code is what ActiveRecord's own templates write (the hook calls
+`super`): the line's form (GEN-084) and an unresolved fixture commented out (GEN-085) are the only differences; `rails g model Rec note:string --no-migration` writes no migration.
 
 **GEN-013 Migration placement.** Given the ATOM `acme`, when `rails g migration AddBarToFoo
 bar:string --atom=acme`, then the migration lands in `<ws>/atoms/acme/db/migrate/`
@@ -226,14 +228,16 @@ calls the module directly. Probed by `bin/rails g` in a scratch host (non-intera
 | GEN-023 | other | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 | GEN-082 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
 | GEN-083 | host contract | confirmed | `test/generators/thecore/association_wiring_test.rb` |
+| GEN-084 | host contract | confirmed | `test/generators/thecore/generated_lint_test.rb`, `test/templates/app_template_test.rb` (S3) |
+| GEN-085 | host contract | confirmed | `test/generators/thecore/model_fixture_test.rb`, `test/templates/app_template_test.rb` (S3) |
 
 **GEN-015 The inverse side is written into a generator-owned concern.** Given an app with
 `app/models/foo.rb`, when `bin/rails g model Bar foo:references` (non-interactive), then it creates
-`config/initializers/concern_foo.rb`: the seven-line `HEADER_COMMENT` ("This file is maintained by
+`config/initializers/concern_foo.rb`: `# frozen_string_literal: true`, the `HEADER_COMMENT` ("This file is maintained by
 thecore_generators … Do not hand-edit the generated section …"), then `module MainAppConcernFoo` /
 `extend ActiveSupport::Concern` / `included do` / `has_many :bars` / `end`; at the end of the class in
-`config/application.rb` it adds `initializer "main_app.model_concerns", after:
-"thecore_backend_commons.default_modules" do |app|` with an `app.config.to_prepare do` block holding
+`config/application.rb` it adds `initializer 'main_app.model_concerns', after:
+'thecore_backend_commons.default_modules' do |app|` with an `app.config.to_prepare do` block holding
 `Foo.include MainAppConcernFoo`, and a comment that says why. `after_initialize.rb` is not touched. Changed in
 3.23.0 (Odoo 7868): before it, the registration went into `after_initialize.rb`.
 
@@ -316,6 +320,21 @@ one names that module: nothing to migrate. Given a file with no such block, noth
 `skip` status names the association to add by hand. Since 3.24.0 (#57): before it, the registration
 always named `Concern<Target>`, defined or not.
 
+**GEN-084 Generated files pass the line's cops as they are.** Given any Ruby file the action, model and
+migration generators write, in an app or an ATOM, then the ATOM CI line's rubocop finds nothing in it, with no
+`rubocop -A` first: frozen string literal, single quotes, nested modules, a documentation comment on every
+class and module (a model's holds a `TODO` to fill in), no empty `else`. Migrations keep Rails' own form: the
+line excludes `db/`. Since 3.24.0 (#57): before it, `Style/EmptyElse` in the root and collection actions and
+`Style/Documentation` in models and concerns were left even after `rubocop -A`.
+
+**GEN-085 A fixture that can't load yet is commented out.** Given an app with no `test/fixtures/vehicles.yml`
+defining `one` and `two` (typically because `Vehicle` is an ATOM's), when `bin/rails g model Stop
+vehicle:references`, then `test/fixtures/stops.yml` has its two records commented out under a comment that
+names the file to write before uncommenting them, a yellow `fixture` status says the same, and the app's
+suite passes. Given those records, a polymorphic reference or one to the model itself, the fixture is Rails'
+own. Since 3.24.0 (#57): before it, the records pointed at missing ones and every test of the app failed with
+"Foreign key violations found in your fixture data".
+
 ## Action generators
 
 `thecore:root_action`, `thecore:member_action`, `thecore:collection_action`
@@ -348,26 +367,26 @@ scratch app, and on a minimal generated ATOM.
 **GEN-024 Root action in the host app.** Given a host app with no `after_initialize.rb`,
 `assets.rb` or locale file other than `multi.yml`/`empty.yml`, when
 `thecore:root_action hello_world`, then it creates `config/root_actions/hello_world.rb`
-(`RailsAdmin::Config::Actions.add_action "hello_world", :base, :root do`, `show_in_sidebar true`,
+(`RailsAdmin::Config::Actions.add_action 'hello_world', :base, :root do`, `show_in_sidebar true`,
 `show_in_navigation false`, `breadcrumb_parent [nil]`, no visibility option (GEN-081), `member false`,
 `collection false`, `link_icon 'fas fa-file'`, `http_methods [:get]`, a JSON branch that
-broadcasts `{ topic: :hello_world, status: 200, message: "Hello World!" }` on `"messages"` and
-renders `{message: "Hello World!"}`), `app/views/rails_admin/main/hello_world.html.erb`,
+broadcasts `{ topic: :hello_world, status: 200, message: 'Hello World!' }` on `'messages'` and
+renders `{ message: 'Hello World!' }`; any other format renders the view, with no `else`), `app/views/rails_admin/main/hello_world.html.erb`,
 `app/assets/javascripts/rails_admin/actions/hello_world.js`,
 `app/assets/stylesheets/rails_admin/actions/hello_world.scss`, `after_initialize.rb` with
-`        require Rails.root.join('config', 'root_actions', 'hello_world').to_s`, `assets.rb` (the
-commented example, then
-`Rails.application.config.assets.precompile += %w( rails_admin/actions/hello_world.js rails_admin/actions/hello_world.css )`)
+`    require Rails.root.join('config/root_actions/hello_world').to_s`, `assets.rb` (a comment, then
+`Rails.application.config.assets.precompile += %w[rails_admin/actions/hello_world.js rails_admin/actions/hello_world.css]`,
+one file per line when longer than 120 columns)
 and the locale entries (GEN-031).
 
 **GEN-025 Member and collection actions.** Given the same app, when
 `thecore:member_action approve`, then `config/member_actions/approve.rb` has
-`add_action "approve", :base, :member`, `http_methods [:get, :patch]`, a PATCH form branch that
-flashes `I18n.t("Successfully clicked on sample action")` and redirects to the index, and an XHR GET
-branch rendering `{ message: "Hello from approve" }`; its view has a `form_with(url: approve_path,
+`add_action 'approve', :base, :member`, `http_methods [:get, :patch]`, a PATCH form branch that
+flashes `I18n.t('Successfully clicked on sample action')` and redirects to the index, and an XHR GET
+branch rendering `{ message: 'Hello from approve' }`; its view has a `form_with(url: approve_path,
 html: { method: :patch })` and a button with `data-url="<%= rails_admin.approve_path %>"`.
 `thecore:collection_action export_all` writes `config/collection_actions/export_all.rb` with
-`add_action "export_all", :base, :collection` and no sidebar/navigation/breadcrumb overrides, and
+`add_action 'export_all', :base, :collection` and no sidebar/navigation/breadcrumb overrides, and
 companions byte-identical to the root action's.
 
 **GEN-026 ATOM placement.** Given `<ws>/atoms/acme/acme.gemspec`, when
@@ -401,9 +420,11 @@ With no `*.yml` at all, `en.yml` and `it.yml` are created first. Fixed in 3.21.0
 a file without exactly one top-level key got a key named after the file.
 
 **GEN-030 Missing after_initialize.rb and assets.rb are created.** Given neither file, then
-`after_initialize.rb` is created from the four-space skeleton and `assets.rb` from the commented
-`# PLEASE, uncomment if needed.` example before their lines are added; existing files only get the
-line appended or inserted.
+`after_initialize.rb` is created from a skeleton and `assets.rb` from a comment, both passing the line's
+cops (GEN-084), before their lines are added; existing files only get the line appended or inserted, in
+their own indentation. A line there in the form earlier releases wrote, or in the one `rubocop -A` turned it
+into, is not added again, and `check_practices` doesn't report it missing. Since 3.24.0 (#57): before it, a
+re-run after `rubocop -A` duplicated both lines.
 
 **GEN-031 Only files that need the entry are rewritten.** Given `config/locales/it.yml` already
 holding `it.admin.actions.hello_world` (with comments and a custom `menu: "Ciao Mondo"`) and `en.yml`
@@ -531,7 +552,9 @@ resolve fails with `Not resolved by <lockfile>: <names>. Add each Thecore ATOM t
 no lockfile with names given fails with `<lockfile> not found: --with needs a host app's resolved versions (--lockfile), run bundle install there first.`;
 both before `rails plugin new`. Names are split on `,`, stripped, de-duplicated; empty means none.
 A dependency the host resolves from a gem server other than rubygems.org adds
-`source "<server>" do` / `  gem "<name>"` / `end` to the ATOM's Gemfile.
+`source "<server>" do` / `  gem "<name>"` / `end` to the ATOM's Gemfile. A lock with PATH or GIT blocks
+(gems used by path or from git) is read the same way: until 3.24.0 (#57) a PATH block stopped `thecore-atom`
+with `Bundler::GemfileNotFound`.
 
 **GEN-040 The engine is created with rails plugin new, by absolute path.** Given any destination,
 then it runs, from it, `<ruby> <railties>/exe/rails plugin new <destination>/<name> -fG --skip-gemfile-entry --skip-hotwire --full --database=postgresql --skip-ci --skip-bundle`
@@ -847,7 +870,8 @@ before it, `.devcontainer/`, CI, `CLAUDE.md` and agent docs were fetched from th
 Rails' own (`/.env*`, `/log/*`, `/tmp/*`, `/storage/*`, …), `/config/master.key` (also with
 `--skip-git`, where Rails adds none), then `/Gemfile.workspace`, `/Gemfile.workspace.lock` (the
 alternative Gemfile pair of `thecore-workspace link`), `.rubocop-https*`, `/.atom-ci/`,
-`Gemfile.atom-ci*`, `/coverage/`, `/sbom/`, `/licences/`, `/security-reports/`. Since 3.24.0 (#57):
+`Gemfile.atom-ci*`, `/coverage/`, `/sbom/`, `/licences/`, `/security-reports/`, then `/erd.*`: the diagram
+rails-erd writes at every `db:migrate` in development. Since 3.24.0 (#57):
 before it, no root `.gitignore` with `--skip-git`.
 
 **GEN-067 Tests never touch development data.** Given the app's `config/database.yml` (GEN-078),

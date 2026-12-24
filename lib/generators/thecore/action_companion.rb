@@ -53,8 +53,14 @@ module Thecore
         if in_atom
           "require '#{dir_name}/#{name}'"
         else
-          "require Rails.root.join('config', '#{dir_name}', '#{name}').to_s"
+          "require Rails.root.join('config/#{dir_name}/#{name}').to_s"
         end
+      end
+
+      # Whether after_initialize.rb has the require line, also as the releases before 3.24.0 wrote it
+      # (`Rails.root.join('config', 'root_actions', 'x')`, which `rubocop -A` turns into today's).
+      def self.required?(after_initialize, require_line)
+        after_initialize.tr('"', "'").gsub(/', *'/, "/").include?(require_line)
       end
 
       # A class-level accessor, not an instance `define_method`, and
@@ -131,8 +137,9 @@ module Thecore
       end
 
       def assets_precompile_line
-        "Rails.application.config.assets.precompile += %w( rails_admin/actions/#{file_name}.js " \
-          "rails_admin/actions/#{file_name}.css )"
+        files = %w[js css].map { |extension| "rails_admin/actions/#{file_name}.#{extension}" }
+        line = "Rails.application.config.assets.precompile += %w[#{files.join(" ")}]"
+        line.length > 120 ? "Rails.application.config.assets.precompile += %w[\n  #{files.join("\n  ")}\n]" : line
       end
 
       def action_name_camel_case
