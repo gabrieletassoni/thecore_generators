@@ -95,7 +95,9 @@ its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
   `workflow_dispatch`, `contents: write` and `id-token: write` (the line's publish job asks for it:
   GitHub refuses a run whose caller grants less), one job `uses:
   gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` with `publish-target:
-  rubygems`, `licence-gate: blocking` and `RUBYGEMS_AUTH_TOKEN`, or with a `--gem-host`
+  rubygems`, `licence-gate: blocking` and no secret (trusted publishing: `print_next_steps` adds
+  `TrustedPublisher.pending` (`trusted_publisher.rb`), the pending trusted publisher to register and the
+  `rubygems-owner` to add before the first release, GEN-086), or with a `--gem-host`
   `publish-target: https://HOST/` and `RUBYGEMS_AUTH_TOKEN: ${{ secrets.GEMS_REPO_CREDENTIALS }}`
   (the workflow's secret is the publish target's key, whatever its name). GitLab, `.gitlab-ci.yml`:
   `include: remote:` of the line's `ci/versions.yml` and `ci/gitlab/atom-ci.yml`,
@@ -107,7 +109,8 @@ its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
 - **Lint files** (`create_lint_files`, `LineRubocop.files`): `.rubocop.yml` inheriting
   `https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/rubocop.yml` (no
   `.rubocop_todo.yml`: a new ATOM has no offences to freeze) with `Gemspec/RequireMFA` off (the
-  line publishes with an API key, which an MFA-required gem refuses without a one-time password),
+  line pushes to a private gem server with its API key, which an MFA-required gem refuses without a
+  one-time password; RubyGems' trusted publishing would accept it, the cop is off for every ATOM alike),
   `.rubocop` with `--ignore-parent-exclusion`, and `.gitignore` (`GITIGNORE_CONTENT`:
   `Gemfile.lock`, build and dummy runtime files, `/.env*` and `/test/dummy/config/*.key`
   (thecore_generators#43), then `RepoFiles.gitignore_block`: the Workspace's `/Gemfile.workspace*`,

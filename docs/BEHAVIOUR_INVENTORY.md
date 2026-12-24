@@ -520,6 +520,7 @@ moves to the Workspace; developers.
 | GEN-053 | other | confirmed | `test/generators/thecore/atom_generator_test.rb` |
 | GEN-075 | host contract | confirmed | `test/generators/thecore/atom_generator_test.rb` |
 | GEN-076 | security | confirmed | `test/generators/thecore/atom_generator_test.rb`, `test/templates/app_template_test.rb` |
+| GEN-086 | security | confirmed | `test/generators/thecore/trusted_publisher_test.rb`, `repo_files_test.rb`, `atom_generator_test.rb` |
 
 **GEN-036 Guards run before anything is written.** Given a destination folder, then, in this order
 and each writing nothing: a name not matching `/\A[a-z][a-z0-9_-]*\z/` (`'bad name'`) prints
@@ -617,7 +618,7 @@ dropped from `spec.files`. With the default `rubygems.org` (or `RubyGems.org`): 
 only `.github/workflows/gempush.yml` (`name: ATOM CI`): it triggers on `push`, `pull_request` to
 `release/3`, `schedule` `0 4 * * *` and `workflow_dispatch`, has `permissions: contents: write` and `id-token: write` (since 3.24.1, thecore_devcontainer#105) and one
 job `uses: gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` with
-`publish-target: rubygems`, `licence-gate: blocking` and `RUBYGEMS_AUTH_TOKEN: ${{ secrets.RUBYGEMS_AUTH_TOKEN }}`,
+`publish-target: rubygems`, `licence-gate: blocking` and no `secrets:` (RubyGems trusted publishing, GEN-086),
 or `publish-target: https://gems.example.com/` and `RUBYGEMS_AUTH_TOKEN: ${{ secrets.GEMS_REPO_CREDENTIALS }}`.
 Given `--forge=gitlab`, then only `.gitlab-ci.yml`, including
 `https://raw.githubusercontent.com/gabrieletassoni/thecore/atom-ci/v3/ci/versions.yml` and
@@ -689,6 +690,17 @@ and every process it starts, when `thecore-atom` or `rails new --skip-bundle -m 
 (installers declined) runs, then it succeeds and writes every file, with no connection even attempted: everything ships in the gem,
 the line's rubocop base for the autocorrect included, so the repo is lint-clean offline too (an app's
 autocorrect runs after its bundle, GEN-070). New in 3.24.0 (#57).
+
+**GEN-086 A new RubyGems ATOM on GitHub needs no API key, and says what to register.** Given
+`--forge=github` and the default `--gem-host`, then `.github/workflows/gempush.yml` passes no secret,
+with a comment naming the registration, and the `next_steps` status ends with
+`TrustedPublisher.pending`: register a GitHub Actions pending trusted publisher on
+`https://rubygems.org/profile/oidc/pending_trusted_publishers` with gem name `<name>`, repository owner
+and name from `--url` (`https://github.com/<owner>/<repo>`; any other URL: "the owner and name of the ATOM's
+GitHub repository"), workflow repository `gabrieletassoni/thecore`, workflow file `atom-ci.yml`, no
+environment, then put the account's ID as `rubygems-owner: "<ID>"` under `with:` (RubyGems creates a new
+gem only for a named owner; the line's optional input). Given `--gem-host` or `--forge=gitlab`, no such
+text. New in 3.25.0 (thecore_devcontainer#108): before it, the caller passed `RUBYGEMS_AUTH_TOKEN`.
 
 ## check_practices
 

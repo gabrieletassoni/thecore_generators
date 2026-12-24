@@ -107,6 +107,20 @@ module Thecore
         end
       end
 
+      # RubyGems: trusted publishing, no stored key (thecore_devcontainer#108). A private gem server
+      # keeps its own key.
+      test 'GEN-046 the GitHub caller passes no secret for RubyGems, the server key for a private server' do
+        rubygems = YAML.safe_load(RepoFiles.atom_ci(gem_name: 'my_atom', forge: 'github', gem_host: 'rubygems.org')
+                                           .fetch('.github/workflows/gempush.yml'))
+        assert_not rubygems['jobs']['atom-ci'].key?('secrets'), 'expected no secret for RubyGems'
+
+        private_server = YAML.safe_load(RepoFiles.atom_ci(gem_name: 'my_atom', forge: 'github',
+                                                          gem_host: 'gems.example.com')
+                                                 .fetch('.github/workflows/gempush.yml'))
+        assert_equal({ 'RUBYGEMS_AUTH_TOKEN' => '${{ secrets.GEMS_REPO_CREDENTIALS }}' },
+                     private_server['jobs']['atom-ci']['secrets'])
+      end
+
       test 'GEN-078 the gem ships every file RepoFiles writes' do
         spec = Gem::Specification.load(File.expand_path('../../../thecore_generators.gemspec', __dir__))
         Dir.children(RepoFiles::TEMPLATES).each do |name|
