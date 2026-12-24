@@ -42,6 +42,16 @@ links.
   `rails` command stopped with `undefined method '[]' for nil`. Being shown only to the users authorised
   for it is RailsAdmin's default; the commented example that narrows it is a `visible do` block and keeps
   the authorisation (GEN-081). In an action generated before, delete the line.
+- **Association wiring**: the concern's module is `<Owner>Concern<Target>`, `MainAppConcernVehicle` in a
+  host app and `VehicleRegistryConcernVehicle` in the ATOM `vehicle_registry`, instead of
+  `ConcernVehicle` everywhere: an app and an ATOM, or two ATOMs, referencing the same model defined the
+  same module twice, and the boot stopped with `ActiveSupport::Concern::MultipleIncludedBlocks`
+  (GEN-082). A reference to a namespaced model no longer breaks the boot either.
+  Nothing to migrate: an existing `concern_<target>.rb` keeps the module it defines, and new
+  associations are added to it (GEN-083). Only if two of your existing files collide, rename the module by hand in all but
+  one of them, in the file (`module ConcernVehicle` → `module VehicleRegistryConcernVehicle`) and in its
+  registration (`Vehicle.include ConcernVehicle`, in the `model_concerns` initializer of
+  `config/application.rb` or of the ATOM's engine, or in `after_initialize.rb`).
 
 ## 3.23.0
 
