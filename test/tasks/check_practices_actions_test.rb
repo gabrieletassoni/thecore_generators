@@ -113,7 +113,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     invoke_task("--fix")
 
     content = File.read(File.join(DUMMY_ROOT, "config/initializers/after_initialize.rb"))
-    assert_match(/require Rails\.root\.join\('config', 'root_actions', 'my_action'\)\.to_s/, content)
+    assert_match(%r{require Rails\.root\.join\('config/root_actions/my_action'\)\.to_s}, content)
   end
 
   test "GEN-058 reports and fixes a missing locale entry for an action, across every existing *.yml" do
@@ -175,9 +175,9 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
 
   test "GEN-059 --atom=NAME scopes the Actions check to that ATOM, and a fix lands inside it, not the host app" do
     build_atom_fixture!("sample_atom")
-    write_fixture("vendor/submodules/sample_atom/config/initializers/after_initialize.rb", "Rails.application.configure do\n  config.after_initialize do\n  end\nend\n")
-    write_fixture("vendor/submodules/sample_atom/config/initializers/assets.rb", "Rails.application.config.assets.precompile += %w( foo.js )\n")
-    write_fixture("vendor/submodules/sample_atom/lib/root_actions/atom_action.rb", <<~RUBY)
+    write_fixture("atoms/sample_atom/config/initializers/after_initialize.rb", "Rails.application.configure do\n  config.after_initialize do\n  end\nend\n")
+    write_fixture("atoms/sample_atom/config/initializers/assets.rb", "Rails.application.config.assets.precompile += %w( foo.js )\n")
+    write_fixture("atoms/sample_atom/lib/root_actions/atom_action.rb", <<~RUBY)
       RailsAdmin::Config::Actions.add_action "atom_action", :base, :root do
           http_methods [:get]
       end
@@ -188,7 +188,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
 
     invoke_task("--atom=sample_atom", "--fix")
 
-    atom_dir = File.join(DUMMY_ROOT, "vendor/submodules/sample_atom")
+    atom_dir = File.join(ATOMS_ROOT, "sample_atom")
     assert File.exist?(File.join(atom_dir, "app/views/rails_admin/main/atom_action.html.erb"))
     refute File.exist?(File.join(DUMMY_ROOT, "app/views/rails_admin/main/atom_action.html.erb"))
   end
@@ -199,7 +199,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
   # Thecore::Generators::AtomAware's own `atom_dir` fallback, which resolves
   # an unset `--atom` by falling back to cwd-based detection rather than
   # forcing host-app placement. If the check_practices process's own
-  # `Dir.pwd` happened to sit inside a `vendor/submodules/<atom>/` tree at
+  # `Dir.pwd` happened to sit inside an `atoms/<atom>/` tree at
   # fix time (e.g. invoked via an explicit `bin/rails` path from inside an
   # ATOM - see docs/agents/model-and-migration-generators.md, WorkspaceContext's `Dir.pwd`-reset
   # gotcha), the fix for a *host-app* violation would silently land inside
@@ -214,7 +214,7 @@ class Thecore::CheckPracticesActionsTest < ActiveSupport::TestCase
     RUBY
     build_atom_fixture!("sample_atom")
 
-    atom_dir = File.join(DUMMY_ROOT, "vendor/submodules/sample_atom")
+    atom_dir = File.join(ATOMS_ROOT, "sample_atom")
     original_pwd = Dir.pwd
     begin
       Dir.chdir(atom_dir)

@@ -6,7 +6,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
   include AtomFixture
 
   tests Thecore::Generators::CollectionActionGenerator
-  destination File.expand_path("../../../tmp/generator_test/collection_action", __dir__)
+  destination File.expand_path("../../../tmp/generator_test/collection_action/apps/host", __dir__)
 
   setup :prepare_destination
 
@@ -14,7 +14,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
     run_generator ["my_action"]
 
     assert_file "config/collection_actions/my_action.rb" do |content|
-      assert_match(/RailsAdmin::Config::Actions\.add_action "my_action", :base, :collection/, content)
+      assert_match(/RailsAdmin::Config::Actions\.add_action 'my_action', :base, :collection/, content)
       assert_match(/topic: :my_action/, content)
     end
     assert_no_file "lib/collection_actions/my_action.rb"
@@ -30,7 +30,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
     assert_file "app/assets/stylesheets/rails_admin/actions/my_action.scss", /#my_action-response/
 
     assert_file "config/initializers/after_initialize.rb" do |content|
-      assert_match(/require Rails\.root\.join\('config', 'collection_actions', 'my_action'\)\.to_s/, content)
+      assert_match(/require Rails\.root\.join\('config\/collection_actions\/my_action'\)\.to_s/, content)
     end
     assert_file "config/initializers/assets.rb" do |content|
       assert_match(/rails_admin\/actions\/my_action\.js rails_admin\/actions\/my_action\.css/, content)
@@ -96,7 +96,7 @@ class Thecore::Generators::CollectionActionGeneratorTest < Rails::Generators::Te
     run_generator ["my_action"]
 
     assert_file "config/initializers/after_initialize.rb" do |content|
-      assert_equal 1, content.scan("require Rails.root.join('config', 'collection_actions', 'my_action').to_s").size
+      assert_equal 1, content.scan("require Rails.root.join('config/collection_actions/my_action').to_s").size
     end
     assert_file "config/initializers/assets.rb" do |content|
       assert_equal 1, content.scan("rails_admin/actions/my_action.js rails_admin/actions/my_action.css").size

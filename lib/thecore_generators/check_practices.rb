@@ -2,6 +2,7 @@ require "json"
 require "rails/generators"
 require "rails/generators/named_base"
 require "generators/thecore/workspace_context"
+require "generators/thecore/host_bundle"
 require "generators/thecore/action_companion"
 require "generators/thecore/locale_files"
 require "generators/thecore/root_action/root_action_generator"
@@ -18,8 +19,8 @@ module Thecore
   #
   # Unlike checkPractices.js, which only ever ran the Scaffold Files check in
   # ATOM context, Runner applies every check uniformly to every context root
-  # it scans — the host app root plus every ATOM under vendor/submodules/ by
-  # default, or a single named ATOM.
+  # it scans — the host app root plus the ATOMs of its Workspace's atoms/ that
+  # the app's bundle uses by default, or a single named ATOM.
   #
   # The Model check is rescoped per ADR 0001's consequence: since
   # Api::ModelName/RailsAdmin::ModelName concern files are no longer
@@ -137,7 +138,7 @@ module Thecore
         if @atom_name
           [Thecore::Generators::WorkspaceContext.atom_dir_for(cwd: nil, app_root: @app_root, atom_name: @atom_name)]
         else
-          [@app_root, *Thecore::Generators::WorkspaceContext.all_atom_dirs(@app_root)]
+          [@app_root, *Thecore::Generators::HostBundle.atom_dirs(@app_root)]
         end
       end
 
@@ -322,7 +323,7 @@ module Thecore
         require_line = Thecore::Generators::ActionCompanion.require_line_for(
           kind: kind, in_atom: base_dir == "lib", name: action_name
         )
-        return [] if File.read(after_init_path).include?(require_line)
+        return [] if Thecore::Generators::ActionCompanion.required?(File.read(after_init_path), require_line)
 
         fix = -> { fix_target(action_name, root).send(:ensure_after_initialize_require!, require_line) }
         [Violation.new(
@@ -399,7 +400,7 @@ module Thecore
       # fall back to cwd-based detection"
       # (`Thecore::Generators::WorkspaceContext.atom_dir_for`), not as "force
       # host-app placement". If the check_practices process's own `Dir.pwd`
-      # happens to sit inside a `vendor/submodules/<atom>/` tree at the
+      # happens to sit inside an `atoms/<atom>/` tree of its Workspace at the
       # moment `--fix` runs (e.g. invoked via an explicit `bin/rails` path
       # rather than the `rails` executable's own directory walk-up - see
       # WorkspaceContext's `Dir.pwd`-reset gotcha in docs/agents/model-and-migration-generators.md),

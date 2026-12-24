@@ -1,0 +1,35 @@
+# Standard database.yml of a Thecore Workspace (thecore_devcontainer spec 2), written by thecore_generators.
+# PostgreSQL only. The server, user and password come from the PG* variables (PGHOST, PGUSER, ...).
+# Development and test are named after the folder under the Workspace's apps/, atoms/ or worktrees/
+# that holds this app (else the git work tree's root folder), `-` turned into `_`: <base>_dev and
+# <base>_test. Production takes only DATABASE_URL; DATABASE_URL, when set, wins everywhere.
+<%
+  database_base = lambda do
+    root = File.expand_path((defined?(Rails) && Rails.root) || Dir.pwd)
+    dir = root
+    until (parent = File.dirname(dir)) == dir
+      return File.basename(dir).tr("-", "_") if %w[apps atoms worktrees].include?(File.basename(parent))
+
+      dir = parent
+    end
+    dir = root
+    dir = File.dirname(dir) until File.exist?(File.join(dir, ".git")) || File.dirname(dir) == dir
+    File.basename(File.exist?(File.join(dir, ".git")) ? dir : root).tr("-", "_")
+  end.call
+%>
+default: &default
+  adapter: postgresql
+  encoding: unicode
+  max_connections: <%= ENV.fetch("RAILS_MAX_THREADS") { 5 } %>
+
+development:
+  <<: *default
+  database: <%= database_base %>_dev
+
+test:
+  <<: *default
+  database: <%= database_base %>_test
+
+production:
+  <<: *default
+  url: <%= ENV["DATABASE_URL"] %>

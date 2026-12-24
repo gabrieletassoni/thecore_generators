@@ -18,7 +18,7 @@ require "tmpdir"
 class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
   include RedirectedDbMigratePath
 
-  destination File.expand_path("../../../tmp/generator_test/association_wiring", __dir__)
+  destination File.expand_path("../../../tmp/generator_test/association_wiring/apps/host", __dir__)
 
   setup :prepare_destination
   # The target model the references point at (GEN-019: a target found nowhere is not wired).
@@ -97,7 +97,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
       assert content.start_with?(Thecore::Generators::AssociationWiring::HEADER_COMMENT)
       assert_match(/maintained by thecore_generators/, content)
       assert_match(/Do not hand-edit the generated section/, content)
-      assert_match(/^module ConcernPost\n  extend ActiveSupport::Concern\n\n  included do\n    has_many :comments\n  end\nend\n\z/, content)
+      assert_match(/^module MainAppConcernPost\n  extend ActiveSupport::Concern\n\n  included do\n    has_many :comments\n  end\nend\n\z/, content)
     end
     assert_no_file AFTER_INITIALIZE
     assert_file APPLICATION do |content|
@@ -105,14 +105,15 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
         require_relative "boot"
 
         module Backend
+          # The Rails application.
           class Application < Rails::Application
             config.load_defaults 8.1
 
             # Concerns on models, at boot and after every development code reload (thecore ADR 0020).
             # Keep it the last initializer: the ones declared after it would wait for it too.
-            initializer "main_app.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+            initializer 'main_app.model_concerns', after: 'thecore_backend_commons.default_modules' do |app|
               app.config.to_prepare do
-                Post.include ConcernPost
+                Post.include MainAppConcernPost
               end
             end
           end
@@ -131,7 +132,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     end
     assert_equal 1, Dir.glob(File.join(destination_root, "config/initializers/concern_*.rb")).size
     assert_file APPLICATION do |content|
-      assert_equal 1, content.scan("Post.include ConcernPost").size
+      assert_equal 1, content.scan("Post.include MainAppConcernPost").size
     end
     assert_match(%r{skip\s+config/initializers/concern_post\.rb already has `has_many :comments`}, output)
   end
@@ -225,11 +226,14 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
   end
 
   test "GEN-020 cross-boundary: the concern is written where the generator ran, the dependency only logged" do
-    atom_a = File.join(destination_root, "vendor", "submodules", "atom_a")
-    atom_b = File.join(destination_root, "vendor", "submodules", "atom_b")
+    # Two ATOMs of the Workspace the host app (destination_root, <ws>/apps/host) belongs to.
+    atoms = File.join(File.dirname(destination_root, 2), "atoms")
+    FileUtils.rm_rf(atoms)
+    atom_a = File.join(atoms, "atom_a")
+    atom_b = File.join(atoms, "atom_b")
     FileUtils.mkdir_p(atom_a)
     FileUtils.touch(File.join(atom_a, "atom_a.gemspec"))
-    write_file("vendor/submodules/atom_a/lib/atom_a/engine.rb", "module AtomA\n  class Engine < ::Rails::Engine\n  end\nend\n")
+    write_file("../../atoms/atom_a/lib/atom_a/engine.rb", "module AtomA\n  class Engine < ::Rails::Engine\n  end\nend\n")
     FileUtils.mkdir_p(atom_b)
     FileUtils.touch(File.join(atom_b, "atom_b.gemspec"))
     FileUtils.rm(File.join(destination_root, "app", "models", "post.rb"))
@@ -241,7 +245,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
     assert_file File.join(atom_a, "config/initializers/concern_post.rb"), /has_many :comments/
     assert_file File.join(atom_a, "lib/atom_a/engine.rb"),
-                /initializer "atom_a\.model_concerns".*\n.*to_prepare do\n +Post\.include ConcernPost\n/
+                /initializer 'atom_a\.model_concerns'.*\n.*to_prepare do\n +Post\.include AtomAConcernPost\n/
     assert_no_file File.join(atom_b, "config/initializers/concern_post.rb")
     assert_no_file File.join(atom_b, AFTER_INITIALIZE)
     assert_match(/dependency\s+Cross-boundary reference: Post lives in atom_b, but the generated concern was written into atom_a/, output)
@@ -249,7 +253,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
     # Host app to ATOM.
     output = generate_migration("AddPostRefToLikes", "post:references")
-    assert_match(%r{Add a Gemfile dependency in the host app, e\.g\.: gem "atom_b", path: "vendor/submodules/atom_b"}, output)
+    assert_match(/Add a Gemfile dependency in the host app, e\.g\.: gem "atom_b", "~> X\.Y" \(thecore-workspace link atom_b tries it from the Workspace's checkout/, output)
     assert_file concern_path("post"), /has_many :likes/
   end
 
@@ -262,16 +266,98 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
   test "GEN-022 the registration survives a code reload and leaves the target's defaults alone" do
     generate_migration("AddPostRefToComments", "post:references")
 
-    result = boot_and_reload(File.read(File.join(destination_root, APPLICATION)),
-                             File.read(File.join(destination_root, concern_path("post"))))
+    assert_equal({ "defaults" => %w[default_modules model_concerns], "boot" => ["comments"], "rebuilt" => true,
+                   "reloaded" => ["comments"] }, boot_and_reload)
+  end
 
-    assert_equal({ "defaults" => %w[default_modules model_concerns], "boot" => true, "rebuilt" => true, "reloaded" => true },
-                 result)
+  test "GEN-082 an app and an ATOM referencing the same model boot together, both associations present" do
+    write_atom("vehicle_registry")
+    generate_migration("AddPostRefToComments", "post:references")
+    generate_migration("AddPostRefToLikes", "post:references", "--atom=vehicle_registry")
+
+    assert_file concern_path("post"), /^module MainAppConcernPost$/
+    assert_file File.join(atoms_dir, "vehicle_registry", concern_path("post")), /^module VehicleRegistryConcernPost$/
+    assert_equal [%w[comments likes]] * 2, boot_and_reload("vehicle_registry").values_at("boot", "reloaded")
+  end
+
+  test "GEN-082 two ATOMs referencing the same model boot together, both associations present" do
+    write_atom("vehicle_registry")
+    write_atom("fuel")
+    generate_migration("AddPostRefToComments", "post:references", "--atom=fuel")
+    generate_migration("AddPostRefToLikes", "post:references", "--atom=vehicle_registry")
+
+    assert_equal [%w[comments likes]] * 2, boot_and_reload("vehicle_registry", "fuel").values_at("boot", "reloaded")
+  end
+
+  test "GEN-082 the owner is the gem's name, whatever the ATOM's folder; other characters are word breaks" do
+    write_atom("fuel_cards", folder: "fuel-cards")
+    write_atom("fuel-tax.v2", folder: "fuel-tax.v2")
+    generate_migration("AddPostRefToComments", "post:references", "--atom=fuel-cards")
+    generate_migration("AddPostRefToLikes", "post:references", "--atom=fuel-tax.v2")
+
+    assert_file File.join(atoms_dir, "fuel-cards", concern_path("post")), /^module FuelCardsConcernPost$/
+    assert_file File.join(atoms_dir, "fuel-tax.v2", concern_path("post")), /^module FuelTaxV2ConcernPost$/
+  end
+
+  test "GEN-082 owner and target can't be read two ways: vehicle + RegistryPost, vehicle_registry + Post" do
+    write_atom("vehicle")
+    write_atom("vehicle_registry")
+    write_model("registry_post")
+    generate_migration("AddRefToComments", "registry_post:references", "--atom=vehicle")
+    generate_migration("AddRefToLikes", "post:references", "--atom=vehicle_registry")
+
+    assert_file File.join(atoms_dir, "vehicle", concern_path("registry_post")), /^module VehicleConcernRegistryPost$/
+    assert_file File.join(atoms_dir, "vehicle_registry", concern_path("post")), /^module VehicleRegistryConcernPost$/
+  end
+
+  test "GEN-082 a namespaced target gives a flat module, which needs no other constant" do
+    write_file("app/models/registry/vehicle.rb", "class Registry::Vehicle < ApplicationRecord\nend\n")
+    generate_migration("AddRefToTrips", "registry/vehicle:references")
+
+    assert_file concern_path("registry/vehicle"), /^module MainAppConcernRegistryVehicle$/
+    assert_file APPLICATION, /^ +Registry::Vehicle\.include MainAppConcernRegistryVehicle$/
+  end
+
+  test "GEN-083 a file an older release wrote keeps its module: the line is added there, registered once" do
+    write_file(concern_path("post"), old_concern("ConcernPost"))
+    write_file(APPLICATION, "class Application < Rails::Application\n  initializer \"main_app.model_concerns\" do |app|\n    " \
+                            "app.config.to_prepare do\n      Post.include ConcernPost\n    end\n  end\nend\n")
+    application = File.read(File.join(destination_root, APPLICATION))
+
+    generate_migration("AddPostRefToLikes", "post:references")
+    output = generate_migration("AddPostRefToComments", "post:references")
+
+    assert_file concern_path("post"), old_concern("ConcernPost").sub("included do\n", "included do\n    has_many :likes\n")
+    assert_file APPLICATION, application
+    assert_match(/already has `has_many :comments`/, output)
+    assert_equal [%w[comments likes]] * 2, boot_and_reload.values_at("boot", "reloaded")
+  end
+
+  test "GEN-083 the module registered is the one the file defines, a renamed or nested one included" do
+    write_file(concern_path("post"), old_concern("Shop::PostConcern"))
+    generate_migration("AddPostRefToLikes", "post:references")
+    assert_file APPLICATION, /^ +Post\.include Shop::PostConcern$/
+
+    write_file(concern_path("post"), "module Shop\n#{old_concern('PostSides').gsub(/^(?=.)/, '  ')}end\n")
+    generate_migration("AddPostRefToStars", "post:references")
+    assert_file APPLICATION, /^ +Post\.include Shop::PostSides$/
+  end
+
+  test "GEN-083 a file with no concern in it is left to a person: nothing written nor registered" do
+    write_file(concern_path("post"), "Post.class_eval { has_many :comments }\n")
+    application = File.read(File.join(destination_root, APPLICATION))
+
+    output = generate_migration("AddPostRefToLikes", "post:references")
+
+    assert_file concern_path("post"), "Post.class_eval { has_many :comments }\n"
+    assert_file APPLICATION, application
+    assert_match(%r{skip +config/initializers/concern_post\.rb defines no module with an `included do` block: add `has_many :likes` to Post by hand}, output)
   end
 
   test "GEN-022 a registration already in after_initialize.rb is not repeated" do
     before = "Rails.application.configure do\n  config.after_initialize do\n    Post.send(:include, ConcernPost)\n  end\nend\n"
     write_file(AFTER_INITIALIZE, before)
+    write_file(concern_path("post"), old_concern("ConcernPost"))
     application = File.read(File.join(destination_root, APPLICATION))
 
     generate_migration("AddPostRefToComments", "post:references")
@@ -298,7 +384,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
     assert_file APPLICATION do |content|
       assert_equal 1, content.scan("to_prepare do").size
-      assert_match(/to_prepare do\n      Tag\.include ConcernTag\n      Post\.include ConcernPost\n      User\.include ShopUser\n/, content)
+      assert_match(/to_prepare do\n      Tag\.include MainAppConcernTag\n      Post\.include MainAppConcernPost\n      User\.include ShopUser\n/, content)
     end
   end
 
@@ -309,8 +395,8 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     generate_migration("AddPostRefToComments", "post:references")
 
     assert_file "lib/acme/engine.rb" do |content|
-      assert_match(/    isolate_namespace Acme\n\n    # Concerns.*\n.*\n    initializer "association_wiring\.model_concerns", after:/, content)
-      assert_match(/^        Post\.include ConcernPost$/, content)
+      assert_match(/    isolate_namespace Acme\n\n    # Concerns.*\n.*\n    initializer 'host\.model_concerns', after:/, content)
+      assert_match(/^        Post\.include HostConcernPost$/, content)
       assert Prism.parse(content).success?
     end
   end
@@ -323,7 +409,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
       generate_migration("AddPostRefToComments", "post:references")
 
-      assert_file APPLICATION, /to_prepare (do|\{)\n      Post\.include ConcernPost\n      User\.include A\n/
+      assert_file APPLICATION, /to_prepare (do|\{)\n      Post\.include MainAppConcernPost\n      User\.include A\n/
     end
   end
 
@@ -337,12 +423,12 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
       assert_file(APPLICATION) { |content| assert_equal source, content }
       assert_includes output, reason
-      assert_includes output, "`Post.include ConcernPost`"
+      assert_includes output, "`Post.include MainAppConcernPost`"
     end
   end
 
   test "GEN-022 a registration with parentheses is not repeated" do
-    source = "class Application < Rails::Application\n  initializer 'a.model_concerns' do |app|\n    app.config.to_prepare do\n      Post.include(ConcernPost)\n    end\n  end\nend\n"
+    source = "class Application < Rails::Application\n  initializer 'a.model_concerns' do |app|\n    app.config.to_prepare do\n      Post.include(MainAppConcernPost)\n    end\n  end\nend\n"
     write_file(APPLICATION, source)
 
     generate_migration("AddPostRefToComments", "post:references")
@@ -355,24 +441,47 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
     output = generate_migration("AddPostRefToComments", "post:references")
 
-    assert_match(/skip +no Rails::Application or Rails::Engine class: add `Post\.include ConcernPost`/, output)
+    assert_match(/skip +no Rails::Application or Rails::Engine class: add `Post\.include MainAppConcernPost`/, output)
     assert_file concern_path("post")
   end
 
   private
 
-  # Boots the generated application class in a scratch app, then reloads the code
-  # (test/fixtures/reload_probe).
-  def boot_and_reload(application, concern)
+  # A concern file as the releases before 3.24.0 wrote it (GEN-083).
+  def old_concern(name)
+    "module #{name}\n  extend ActiveSupport::Concern\n\n  included do\n    has_many :comments\n  end\nend\n"
+  end
+
+  # The atoms/ of the Workspace the host app (destination_root, <ws>/apps/host) belongs to.
+  def atoms_dir
+    File.join(File.dirname(destination_root, 2), "atoms")
+  end
+
+  def write_atom(gem_name, folder: gem_name)
+    root = "../../atoms/#{folder}"
+    FileUtils.rm_rf(File.join(destination_root, root))
+    write_file("#{root}/#{gem_name}.gemspec", "")
+    write_file("#{root}/lib/#{gem_name}/engine.rb",
+               "module #{gem_name.tr('-.', '__').camelize}\n  class Engine < ::Rails::Engine\n  end\nend\n")
+  end
+
+  # Boots the host app and the given ATOMs, as the generators left them, in a scratch app, then reloads
+  # the code (test/fixtures/reload_probe).
+  def boot_and_reload(*atoms)
     Dir.mktmpdir do |dir|
       FileUtils.cp_r("#{__dir__}/../../fixtures/reload_probe/.", dir)
-      FileUtils.mkdir_p("#{dir}/config/initializers")
-      File.write("#{dir}/config/application.rb", application.sub('require_relative "boot"', ""))
-      File.write("#{dir}/config/initializers/concern_post.rb", concern)
-      out, status = Open3.capture2e({ "RAILS_ENV" => "development" }, "ruby", "#{dir}/probe.rb")
-      assert status.success?, out
-      # Not the last line: under CI's coverage SimpleCov prints its own summary at exit.
-      JSON.parse(out.lines.grep(/\A\{/).last || flunk(out))
+      FileUtils.cp_r(File.join(destination_root, "config"), dir)
+      FileUtils.mkdir_p("#{dir}/atoms")
+      atoms.each { |atom| FileUtils.cp_r(File.join(atoms_dir, atom), "#{dir}/atoms") }
+      FileUtils.touch("#{dir}/config/boot.rb") # required by application.rb; the probe has set Bundler up
+      probe(dir)
     end
+  end
+
+  def probe(dir)
+    out, status = Open3.capture2e({ "RAILS_ENV" => "development" }, "ruby", "#{dir}/probe.rb")
+    assert status.success?, out
+    # Not the last line: under CI's coverage SimpleCov prints its own summary at exit.
+    JSON.parse(out.lines.grep(/\A\{/).last || flunk(out))
   end
 end

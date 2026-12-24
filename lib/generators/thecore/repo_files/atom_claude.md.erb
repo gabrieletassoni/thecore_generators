@@ -1,0 +1,32 @@
+# CLAUDE.md — <%= gem_name %>
+
+<%= summary.to_s.gsub(/\s+/, " ").strip %>
+
+A Thecore ATOM (Rails engine) on the release line `<%= RELEASE_BRANCH %>`. The working rules (branching,
+releases, security, CI, commits) are the Workspace's: its `CLAUDE.md` and the rule pages it imports.
+This file says only what this repo is, its commands and its peculiarities.
+
+## Commands
+
+```bash
+bundle install
+# Once: <%= gem_name %>_test on the PG* server (test/dummy/config/database.yml)
+<%= ATOM_CREATE_TEST_DATABASE %>
+<%= ATOM_RUN_TESTS %>   # as the ATOM CI line runs it, never on a DATABASE_URL
+rubocop                                     # the line's cops (.rubocop.yml); the installed gem, as CI's lint: not in this bundle
+```
+
+Every runtime dependency, Rails included, is in `<%= gem_name %>.gemspec`, an ATOM dependency as
+`"~> X.Y"`; the Gemfile holds only `gemspec` and dev/test gems. The Behaviour inventory is
+`docs/BEHAVIOUR_INVENTORY.md`.
+
+## CI and publishing
+
+`<%= atom_ci_file(forge) %>` is a thin caller of the ATOM CI line `<%= ATOM_CI_LINE %>`:
+lint, tests with the coverage floor in `.coverage-floor.yml` (raised by hand, never lowered), SBOM,
+security, practices, pins and the licence gate, all blocking. A push to `<%= RELEASE_BRANCH %>` with a new
+version in `lib/<%= gem_name %>/version.rb` publishes the gem to <%= gem_host %> only when every job is green.
+
+## Peculiarities
+
+<!-- TODO: what an agent can't guess from the code. -->

@@ -1,3 +1,74 @@
+## 3.24.0
+
+Content-only generators for the Thecore Workspace layout (#57, thecore_devcontainer#76): the App
+template and `thecore:atom` write the content of a new repo, from this gem; the Workspace's tools
+(`thecore-workspace add-app --new` / `add-atom --new`) make the repository, the forge project and the
+links.
+
+- **Nothing fetched**: the App template and `thecore:atom` no longer read thecore's `samples/`
+  (`SampleFetcher` and `THECORE_SAMPLES_SOURCE` are gone): every file they write ships in this gem
+  (`lib/generators/thecore/repo_files/`, `Thecore::Generators::RepoFiles`), so a gem version always writes the same repo, and generating needs no network: the autocorrect reads the line's rubocop
+  base from the gem's copy (GEN-049, GEN-065, GEN-076).
+- **App template**: no `.devcontainer/`, no `vendor/submodules`/`vendor/external`, no
+  `.thecore-template-version`, no test-helper `DATABASE_URL` rewrite. It writes the slim `CLAUDE.md`,
+  the Workspace's standard `config/database.yml` (GEN-078), Rails' `.gitignore` (also with
+  `--skip-git`, and always `/config/master.key`) plus the alternative Gemfile pair
+  (`/Gemfile.workspace*`) and the line's local files, the CI of the forge chosen with
+  `THECORE_APP_TEMPLATE_FORGE` (`github` or `gitlab`, required non-interactively) taking every job of
+  the ATOM CI line, all blocking (host tests with the coverage floor, lint, brakeman and bundler-audit,
+  practices, pins, SBOM, licence gate; GEN-077), `.coverage-floor.yml`, `.rubocop.yml`/`.rubocop` on
+  the line's cops, a `version` file, the app's licence (`THECORE_APP_TEMPLATE_LICENCE`, an SPDX id or
+  expression or `proprietary`, required non-interactively and asked otherwise; `MIT` adds `MIT-LICENSE`) and a health check test. ATOMs are pinned `~> MAJOR.MINOR` (the line's pins
+  job, thecore#54), rubocop and rubocop-rails at the line's versions, `image_processing ~> 2.3`
+  (GHSA-jm85-wxjw-3vv5, GHSA-v99p-m5vm-fqqc). After the bundle: `bundle lock --add-checksums` and
+  an offline `rubocop -A`. `sassc-rails`, which `rails_admin:install` appends again, is listed once, so
+  Bundler no longer warns (GEN-080). Run it from the installed gem: `-m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"`.
+- **`thecore:atom` / `thecore-atom`**: the new `thecore-atom` executable creates the ATOM in `./NAME`
+  outside any app (from a Rails app it refuses); no git repository, no host Gemfile entry. `--forge`
+  (`github` or `gitlab`, required non-interactively) chooses the one CI caller written, now with the
+  licence gate blocking and a `.coverage-floor.yml` (what a fresh ATOM measures, as an app's is what a fresh
+  app measures); the Dummy app gets the standard `database.yml`
+  instead of the `DATABASE_URL` rewrite in `boot.rb`; `CLAUDE.md` is the gem's slim one, which lints
+  with the installed `rubocop` (it isn't in the ATOM's bundle, GEN-050); `--with`
+  reads the host's versions from `--lockfile` (default `Gemfile.lock`); `rails plugin new` runs with
+  `--skip-bundle`; the printed test commands ignore a `DATABASE_URL`, as the line does (GEN-036..GEN-053,
+  GEN-075).
+- **Workspace layout**: `--atom=NAME`, the cwd detection, the cross-boundary association hints and
+  `thecore:check_practices` find ATOMs in the Workspace's `atoms/` next to `apps/` and `worktrees/`,
+  never `vendor/submodules`; an ATOM's worktree under `worktrees/` is a target too, and check_practices from
+  an app covers only the ATOMs its bundle uses (GEN-006..GEN-011, GEN-055, GEN-074, GEN-079).
+- **Root, member and collection actions**: the generated file no longer has `visible? authorized?`, which
+  Ruby evaluated while the app booted, before any request: with rails_admin 3.3 the app and every later
+  `rails` command stopped with `undefined method '[]' for nil`. Being shown only to the users authorised
+  for it is RailsAdmin's default; the commented example that narrows it is a `visible do` block and keeps
+  the authorisation (GEN-081). In an action generated before, delete the line.
+- **Association wiring**: the concern's module is `<Owner>Concern<Target>`, `MainAppConcernVehicle` in a
+  host app and `VehicleRegistryConcernVehicle` in the ATOM `vehicle_registry`, instead of
+  `ConcernVehicle` everywhere: an app and an ATOM, or two ATOMs, referencing the same model defined the
+  same module twice, and the boot stopped with `ActiveSupport::Concern::MultipleIncludedBlocks`
+  (GEN-082). A reference to a namespaced model no longer breaks the boot either.
+  Nothing to migrate: an existing `concern_<target>.rb` keeps the module it defines, and new
+  associations are added to it (GEN-083). Only if two of your existing files collide, rename the module by hand in all but
+  one of them, in the file (`module ConcernVehicle` → `module VehicleRegistryConcernVehicle`) and in its
+  registration (`Vehicle.include ConcernVehicle`, in the `model_concerns` initializer of
+  `config/application.rb` or of the ATOM's engine, or in `after_initialize.rb`).
+- **Fixtures**: `rails generate model Stop vehicle:references`, where no fixture of the app defines the
+  vehicles `one` and `two` (typically `Vehicle` is an ATOM's), writes the stops' records commented out, naming
+  the file they need first, instead of records whose missing reference made the app's whole suite fail with
+  "Foreign key violations found in your fixture data" (GEN-085).
+- **Generated Ruby files pass the line's rubocop as they are**, with no `rubocop -A`: the actions have no empty
+  `else`, models and concerns are commented and nested, `after_initialize.rb` and `assets.rb` have the line's
+  form (GEN-084). So do the files they edit: the `Engine` class of an ATOM has a comment (written by
+  `thecore:atom`, or with the first registration in an older ATOM), and that registration leaves no empty line
+  after `class Engine`. A re-run after `rubocop -A` no longer duplicates the `require` and precompile lines, and
+  `check_practices` no longer reports such a `require` missing (GEN-030).
+- **`thecore-atom --lockfile`** reads a lock with a PATH block (a gem used by path); it stopped with
+  `Bundler::GemfileNotFound` (GEN-039).
+- **App template**: `.gitignore` lists `/erd.*`, the diagram every `db:migrate` writes in development
+  (GEN-066). In an existing app, add the line by hand.
+- **README**: the hand-written `Api::ModelName` example closed `smart_merge`'s parenthesis too early, and
+  raised an `ArgumentError`.
+
 ## 3.23.0
 
 - **check_practices**: a class extended from `config.after_initialize` (`include`, `prepend`, `extend`,

@@ -1,0 +1,140 @@
+# CI of this host app: every job of the ATOM CI line <%= ATOM_CI_LINE %> (thecore ADR 0011), all blocking from
+# the first commit. Tests with the coverage floor of .coverage-floor.yml (the line's host test job,
+# thecore#55), rubocop, brakeman and bundler-audit, practices, Gemfile pins (thecore#54), the SBOM and
+# the licence gate run the line's own scripts at every push, pull request and nightly. Secret scanning
+# with push protection and CodeQL are repository settings. CI changes are made on the line, never here.
+name: CI
+
+on:
+  push:
+  pull_request:
+    branches: [<%= RELEASE_BRANCH %>]
+  schedule:
+    - cron: "0 4 * * *" # Nightly, 05:00 Europe/Rome in winter (GitHub cron is UTC)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The line's scripts and versions, at the same ref as the host test workflow below.
+  ATOM_CI_LINE_REF: <%= ATOM_CI_LINE %>
+  # The SBOM describes this app: sbom/<%= app_name %>-<version file>.cdx.json.
+  ATOM_CI_SBOM_APP_NAME: <%= app_name %>
+  ATOM_CI_SBOM_APP_LICENCE: <%= licence %>
+  ATOM_CI_SBOM_SUPPLIER: ${{ github.repository_owner }}
+
+jobs:
+  test:
+    uses: <%= LINE_REPO %>/.github/workflows/host-test.yml@<%= ATOM_CI_LINE %>
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      <%= line_steps %>
+      - name: rubocop
+        run: .atom-ci/ci/bin/lint
+
+  security:
+    name: Security
+    runs-on: ubuntu-latest
+    steps:
+      <%= line_steps %>
+      - name: brakeman and bundler-audit
+        run: .atom-ci/ci/bin/security
+      - name: Keep the Security reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: security-reports
+          path: security-reports/
+          if-no-files-found: ignore
+
+  practices:
+    name: Practices
+    runs-on: ubuntu-latest
+    steps:
+      <%= line_steps %>
+      - name: Reloadable classes
+        run: .atom-ci/ci/bin/practices
+
+  pins:
+    name: Pins
+    runs-on: ubuntu-latest
+    steps:
+      <%= line_steps %>
+      - name: ATOM pins
+        run: .atom-ci/ci/bin/pins
+
+  sbom:
+    name: SBOM
+    runs-on: ubuntu-latest
+    steps:
+      <%= line_steps %>
+      - name: SBOM of the committed Gemfile.lock
+        run: .atom-ci/ci/bin/sbom
+      - name: Keep the SBOM
+        uses: actions/upload-artifact@v7
+        with:
+          name: sbom
+          path: sbom/
+          if-no-files-found: error
+
+  licences:
+    name: Licences
+    needs: sbom
+    runs-on: ubuntu-latest
+    env:
+      ATOM_CI_LICENCE_GATE: blocking
+    steps:
+      <%= line_steps %>
+      - uses: actions/download-artifact@v8
+        with:
+          name: sbom
+          path: sbom
+      - name: Licence gate
+        run: .atom-ci/ci/bin/licences
+      - name: Keep the licence report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: licences
+          path: licences/
+          if-no-files-found: ignore
+
+  # Nightly: the day's full set of Security reports (brakeman, bundler-audit, licences), even when a
+  # check is red.
+  nightly-security-reports:
+    name: Nightly Security reports
+    needs: [security, licences]
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the ATOM CI line
+        uses: actions/checkout@v7
+        with:
+          repository: <%= LINE_REPO %>
+          ref: ${{ env.ATOM_CI_LINE_REF }}
+          path: .atom-ci
+      - name: Get the security job's reports
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: security-reports
+          path: security-reports
+      - name: Get the licence report
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: licences
+          path: licences
+      - name: Collect the Security reports
+        run: .atom-ci/ci/bin/security-reports
+      - name: Keep the Security reports
+        uses: actions/upload-artifact@v7
+        with:
+          name: security-reports
+          path: security-reports/
+          overwrite: true
+          if-no-files-found: warn

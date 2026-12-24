@@ -1,5 +1,5 @@
-require "bundler"
 require "generators/thecore/workspace_context"
+require "generators/thecore/host_bundle"
 
 module Thecore
   module Generators
@@ -53,8 +53,14 @@ module Thecore
         if in_atom
           "require '#{dir_name}/#{name}'"
         else
-          "require Rails.root.join('config', '#{dir_name}', '#{name}').to_s"
+          "require Rails.root.join('config/#{dir_name}/#{name}').to_s"
         end
+      end
+
+      # Whether after_initialize.rb has the require line, also as the releases before 3.24.0 wrote it
+      # (`Rails.root.join('config', 'root_actions', 'x')`, which `rubocop -A` turns into today's).
+      def self.required?(after_initialize, require_line)
+        after_initialize.tr('"', "'").gsub(/', *'/, "/").include?(require_line)
       end
 
       # A class-level accessor, not an instance `define_method`, and
@@ -103,20 +109,13 @@ module Thecore
           "(or create the ATOM with --with=#{RAILS_ADMIN_GEM}) first."
       end
 
-      # Every gem the host's Gemfile.lock resolves from `names`, transitively.
+      # Every gem the host's bundle resolves from `names`, transitively.
       def lockfile_closure(names)
-        lockfile = File.join(host_app_root.to_s, "Gemfile.lock")
-        return [] unless File.exist?(lockfile)
-
-        deps = lockfile_dependencies(lockfile)
+        deps = HostBundle.gems(host_app_root)
         closure = Set.new
         visit = ->(name) { deps.fetch(name, []).each(&visit) if closure.add?(name) }
         names.each(&visit)
         closure.to_a
-      end
-
-      def lockfile_dependencies(lockfile)
-        Bundler::LockfileParser.new(File.read(lockfile)).specs.to_h { |spec| [spec.name, spec.dependencies.map(&:name)] }
       end
 
       def action_dir_name
@@ -138,8 +137,9 @@ module Thecore
       end
 
       def assets_precompile_line
-        "Rails.application.config.assets.precompile += %w( rails_admin/actions/#{file_name}.js " \
-          "rails_admin/actions/#{file_name}.css )"
+        files = %w[js css].map { |extension| "rails_admin/actions/#{file_name}.#{extension}" }
+        line = "Rails.application.config.assets.precompile += %w[#{files.join(" ")}]"
+        line.length > 120 ? "Rails.application.config.assets.precompile += %w[\n  #{files.join("\n  ")}\n]" : line
       end
 
       def action_name_camel_case

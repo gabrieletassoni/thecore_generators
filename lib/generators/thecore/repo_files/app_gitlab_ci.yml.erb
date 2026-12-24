@@ -1,0 +1,66 @@
+# CI of this host app: every job of the ATOM CI line <%= ATOM_CI_LINE %> (thecore ADR 0011), all blocking from
+# the first commit. The line's files bring the tests with the coverage floor of .coverage-floor.yml
+# (atom-ci-host-test, thecore#55), brakeman and bundler-audit, practices, Gemfile pins (thecore#54),
+# Secret Detection (blocking) and SAST (report-only); the jobs below run the line's lint, SBOM and
+# licence gate. Every branch pipeline and the nightly pipeline schedule. CI changes are made on the
+# line, never here.
+include:
+  - remote: <%= ATOM_CI_RAW %>/ci/versions.yml
+  - remote: <%= ATOM_CI_RAW %>/ci/gitlab/host-test.yml
+  - remote: <%= ATOM_CI_RAW %>/ci/gitlab/host-security.yml
+
+image: $ATOM_CI_JOB_IMAGE
+
+workflow:
+  rules:
+    - if: $CI_COMMIT_TAG # A release tag: nothing to run for it.
+      when: never
+    - when: always
+
+# The line's scripts at the ref of the ci/versions.yml include above.
+.atom-ci-line:
+  stage: test
+  needs: []
+  cache: []
+  rules:
+    - if: $CI_COMMIT_BRANCH
+  variables:
+    ATOM_CI_SBOM_APP_NAME: <%= app_name %> # SBOM sbom/<%= app_name %>-<version file>.cdx.json
+    ATOM_CI_SBOM_APP_LICENCE: <%= licence %>
+    ATOM_CI_SBOM_SUPPLIER: $CI_PROJECT_ROOT_NAMESPACE
+  before_script:
+    - |
+      ref="$(sed -nE 's#.*raw\.githubusercontent\.com/<%= LINE_REPO %>/(.+)/ci/versions\.yml.*#\1#p' "${CI_CONFIG_PATH:-.gitlab-ci.yml}" | head -n 1)"
+      if [ -z "$ref" ]; then echo "No ci/versions.yml include found in ${CI_CONFIG_PATH:-.gitlab-ci.yml}"; exit 1; fi
+      echo "ATOM CI line ref: $ref"
+      rm -rf .atom-ci
+      git init --quiet .atom-ci
+      git -C .atom-ci fetch --quiet --depth 1 https://github.com/<%= LINE_REPO %>.git "$ref"
+      git -C .atom-ci checkout --quiet FETCH_HEAD
+
+lint:
+  extends: .atom-ci-line
+  script:
+    - .atom-ci/ci/bin/lint
+
+sbom:
+  extends: .atom-ci-line
+  script:
+    - .atom-ci/ci/bin/sbom
+  artifacts:
+    expire_in: 30 days
+    paths:
+      - sbom/
+
+licences:
+  extends: .atom-ci-line
+  needs: [sbom]
+  variables:
+    ATOM_CI_LICENCE_GATE: blocking
+  script:
+    - .atom-ci/ci/bin/licences
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - licences/

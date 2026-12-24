@@ -1,0 +1,17 @@
+# Lint base: the ATOM CI line's shared rubocop config (thecore ADR 0011). New code may not add
+# offences; CI lints with the rubocop versions the line pins in ci/versions.yml.
+inherit_from:
+  - <%= base %>
+<% if kind == :atom -%>
+
+# The line publishes with an API key (RUBYGEMS_AUTH_TOKEN or the gem server's key), which a gem
+# requiring MFA would refuse without a one-time password.
+Gemspec/RequireMFA:
+  Enabled: false
+<% else -%>
+
+# Written by Devise's installer: its comment lines stay as Devise writes them.
+Layout/LineLength:
+  Exclude:
+    - config/initializers/devise.rb
+<% end -%>

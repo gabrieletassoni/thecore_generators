@@ -21,11 +21,16 @@ module Thecore
         Thecore::Generators::CollectionActionGenerator
       ].freeze
 
-      setup { @root = Dir.mktmpdir('thecore_generators_action_targets') }
-      teardown { FileUtils.rm_rf(@root) }
+      # A host app of a Thecore Workspace: <ws>/apps/host, its ATOMs under <ws>/atoms.
+      setup do
+        @ws = Dir.mktmpdir('thecore_generators_action_targets')
+        @root = File.join(@ws, 'apps', 'host')
+        FileUtils.mkdir_p(@root)
+      end
+      teardown { FileUtils.rm_rf(@ws) }
 
       def atom_dir(name = 'plain_atom')
-        File.join(@root, 'vendor', 'submodules', name)
+        File.join(@ws, 'atoms', name)
       end
 
       def build_atom!(gemspec_body, name = 'plain_atom')

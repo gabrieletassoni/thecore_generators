@@ -48,35 +48,47 @@ additive behavior layered with `super` calls, not a fork.
 
 ## `Thecore::Generators::WorkspaceContext` (`lib/generators/thecore/workspace_context.rb`)
 
-A Ruby port of `thecore_code_extension`'s `libs/workspaceContext.js` — specifically its
-`atomRootOf`/`hasGemspec` gemspec-presence-under-`vendor/submodules/` detection. The extension
-resolved workspace context from a right-clicked VS Code folder; a terminal invocation has no
-such folder, so this module resolves it from the invoking process's `Dir.pwd` instead.
+A Ruby port of `thecore_code_extension`'s `libs/workspaceContext.js` gemspec-presence detection
+(`atomRootOf`/`hasGemspec`), in the Thecore Workspace layout since 3.24.0 (#57, thecore_devcontainer
+spec 2): host apps under `<workspace>/apps/` (ticket worktrees under `<workspace>/worktrees/`), ATOMs
+under `<workspace>/atoms/`, one checkout each, shared by every app; nothing here knows
+`vendor/submodules` any more. The extension resolved workspace context from a right-clicked VS Code
+folder; a terminal invocation has no such folder, so this module resolves it from the invoking
+process's `Dir.pwd` instead.
 
-- **`atom_root_of(dir)`** — walks up from `dir` until the immediate parent directory is
-  `vendor/submodules`; that child is the ATOM root. Returns `nil` if `dir` isn't inside a
-  `vendor/submodules/<atom>/` tree at all.
+- **`atoms_dir(app_root)`** — `<workspace>/atoms` when `app_root`'s parent folder is `apps` or
+  `worktrees`, else `nil` (an app outside a Workspace has no ATOMs to target).
+- **`atom_root_of(dir)`** — walks up from `dir` until the immediate parent directory is named
+  `atoms`; that child is the ATOM root. Returns `nil` if `dir` isn't inside an `atoms/<atom>/`
+  tree at all.
 - **`gemspec_path_for(atom_dir)`/`valid_atom_dir?`** — an ATOM directory is valid only if it
   contains `<dirname>.gemspec` or the dash-to-underscore variant (gem names can't contain
   dashes) — ported from `hasGemspec`.
 - **`atom_dir_for(cwd:, app_root:, atom_name: nil)`** — the single entry point generators call.
   When `atom_name` (a `--atom=NAME` option) is present, it resolves
-  `<app_root>/vendor/submodules/<atom_name>` directly (only a plain name matching
+  `<workspace>/atoms/<atom_name>` directly (outside a Workspace it raises, naming the layout) (only a plain name matching
   `PLAIN_ATOM_NAME`, `/\A[a-zA-Z0-9][\w.-]*\z/`: never a path, thecore_generators#34), **skipping `cwd`-based detection
   entirely** — this is what lets `--atom=NAME` work "from anywhere", independent of `cwd`.
   Otherwise it falls back to `cwd`-based `atom_root_of` detection. Raises `Thor::Error` (not a
   silent nil) when an explicit `--atom=NAME` doesn't resolve to a valid ATOM, or when `cwd`
-  lands inside `vendor/submodules/` but the directory has no gemspec.
-  A cwd-detected ATOM is only honored when it is `app_root` itself or lives inside it — an
-  ATOM that merely *encloses* `app_root` (an ATOM's own `test/dummy`, or this gem's own test
-  suite run from a checkout at `<host>/vendor/submodules/thecore_generators` with a tmp
-  `destination_root` nested inside it) is ignored, otherwise every generated file would be
+  lands inside an ATOM of the app's Workspace that has no gemspec.
+  A cwd-detected ATOM is only honored when it is `app_root` itself or an ATOM of the app's own
+  Workspace (`atoms_dir(app_root)`) — any other `atoms/<x>` above cwd (an ATOM's own `test/dummy`,
+  or this gem's own test suite run from a checkout at `<workspace>/atoms/thecore_generators` with a
+  tmp `destination_root` nested inside it) is ignored, otherwise every generated file would be
   redirected out of `destination_root` into that enclosing directory. For a real `rails
   generate` the app root is always an ancestor of cwd, so the normal outcome is unchanged.
-- **`model_root_for(class_name:, app_root:)`** — a different lookup, used only by
+- **ATOM worktrees** (GEN-079) — `<workspace>/worktrees/<atom>-<ticket>/`, a checkout with exactly one
+  `*.gemspec` and no `config/application.rb` (`atom_worktree?`), is a target by `--atom=<folder>` (after
+  `atoms/<folder>`) and by cwd, never listed by `all_atom_dirs`. `gem_name_of(atom_dir)` gives the gem's
+  name from the gemspec: a worktree's folder is not named after it.
+- **`HostBundle`** (`host_bundle.rb`) — the gems an app's bundle resolves, read from its lock
+  (`Gemfile.workspace.lock` while an ATOM is linked, else `Gemfile.lock`): the action generators'
+  `thecore_ui_rails_admin` check and check_practices' scope.
+- **`model_root_for(class_name:, app_root:, atom_dir: nil)`** — a different lookup, used only by
   `AssociationWiring` (below): given a model's class name, finds which app/ATOM its
-  `app/models/<name>.rb` file actually lives under (host app's own `app/models` first, then each
-  valid ATOM under `vendor/submodules/`, alphabetically). Returns the absolute app/ATOM root, or
+  `app/models/<name>.rb` file actually lives under (host app's own `app/models` first, then the ATOM being generated into, then each
+  valid ATOM of the app's Workspace `atoms/`, alphabetically). Returns the absolute app/ATOM root, or
   `nil` if the model doesn't exist anywhere yet — `AssociationWiring` then wires nothing
   (thecore_generators#35).
 
@@ -162,9 +174,8 @@ rails generate model Foo name:string --with-api-concern --with-admin-concern
   namespaced model, thecore_generators#33).
 - `--with-admin-concern` — same for `app/models/concerns/rails_admin/foo.rb`/`RailsAdmin::Foo`.
 
-These templates are a **faithful Ruby port** of `addModel.js`'s previous `api_concern.rb`/
-`rails_admin_concern.rb` templates and model-file-rewrite behavior — down to the exact generated
-content — kept available for the case where customization is already known to be needed *at
+These templates are a port of `addModel.js`'s previous `api_concern.rb`/`rails_admin_concern.rb`
+templates and model-file-rewrite behavior, passed through `LintReady` (below), kept available for the case where customization is already known to be needed *at
 generation time*. The more common case — realizing customization is needed *after* the model
 already exists — is to add the concern file by hand directly; see the README's "Adding a concern
 by hand" section for the exact snippet (it composes correctly with the default module via
@@ -173,7 +184,22 @@ applies first via `ApplicationRecord.inherited` and the class body's own `includ
 after).
 
 Test file generation is **never suppressed** — no `--skip-test-framework` equivalent exists;
-`hook_for :test_framework` runs exactly as it does for `active_record:model`.
+`hook_for :test_framework` runs exactly as it does for `active_record:model`; the task after it,
+`adapt_test_files`, adapts what it wrote (Thor runs a class's new public methods after the inherited ones).
+
+## What changes in the files Rails writes (GEN-084, GEN-085)
+
+- **`Thecore::Generators::LintReady`** (`lint_ready.rb`) rewrites the model, namespace, concern and model
+  test files, once written by `super`, in the form the line's cops want and `rubocop -A` can't give: frozen
+  string literal, single quotes, a documentation comment, `module Admin` around `class Widget`. The compact
+  `class Admin::Widget` stays when an existing parent is a class (`namespace_class?`). A file that starts with
+  the frozen-literal comment is left alone. A model's comment is "The Stop model (TODO: …)", not a bare
+  `TODO:`, which `Style/Documentation` doesn't count. `ModelConcernsInitializer` does the same for the
+  `Engine` or `Application` class it edits: a comment when there is none (`COMMENTS`).
+- **`Thecore::Generators::UnresolvedFixture`** (`unresolved_fixture.rb`) comments out the records of the new
+  fixture when a referenced model has no `test/fixtures/<models>.yml` with `one` and `two` in the same app or
+  ATOM. No record of the other model is made up: its required columns aren't known here. A polymorphic
+  reference and one to the model itself are left to Rails.
 
 ## `Thecore::Generators::AssociationWiring` (`lib/generators/thecore/association_wiring.rb`, ADR 0003)
 
@@ -210,7 +236,10 @@ For each `references` attribute found:
 2. **Association line** — `has_many :<owning_table_name>` or
    `has_one :<owning_table_name.singularize>`.
 3. **Write the target concern** (`write_target_concern`) — `config/initializers/concern_<target_model>.rb`,
-   module `Concern<TargetModel>`. If the file doesn't exist yet, it's created with a
+   module `<Owner>Concern<TargetModel>` (`ConcernModule.name_for`, GEN-082): `MainApp` for a host app, the
+   camelized gem name for an ATOM, the target without `::` (`VehicleRegistryConcernVehicle`). With one name for every
+   owner, an app and an ATOM extending the same model reopened the same module, and the boot stopped with
+   `MultipleIncludedBlocks`. If the file doesn't exist yet, it's created with a
    **generator-maintained header comment** (`HEADER_COMMENT`) explicitly warning "Do not
    hand-edit the generated section: a future generator run may append to it again, and hand
    edits are not accounted for" — plus an `extend ActiveSupport::Concern` / `included do ... end`
@@ -219,9 +248,11 @@ For each `references` attribute found:
    first checks whether that exact line (anchored, whitespace-tolerant) is already present and
    `say_status :skip` instead of duplicating it. A second, later migration adding a *different*
    reference to the *same* target model appends into the same existing concern file rather than
-   creating a second one.
+   creating a second one. An existing file keeps the module it defines, `Concern<TargetModel>` before
+   3.24.0 (`ConcernModule.defined_in`, GEN-083), and that name is the one registered; with no
+   `included do` block in it, nothing is written nor registered.
 4. **Register the concern** (`register_concern`, thecore ADR 0020) — `TargetModel.include
-   ConcernTargetModel` goes at the top of the `to_prepare` block of the `<name>.model_concerns`
+   <the concern>` goes at the top of the `to_prepare` block of the `<name>.model_concerns`
    initializer, in the `Rails::Application` class of `config/application.rb` or the `Rails::Engine`
    class of `lib/**/engine.rb` (`ModelConcernsInitializer`, source text in and out, read with Prism). Missing, the initializer is added at the end of the
    class, `after: "thecore_backend_commons.default_modules"`. The block runs at boot and after every
@@ -268,10 +299,9 @@ so it's available on both host generator classes automatically.
 - **The generated per-model concern files are marked generator-maintained** (`HEADER_COMMENT`) —
   never hand-edit the section below that comment; a future generator run may append into it
   again and won't account for manual edits.
-- **`--with-api-concern`/`--with-admin-concern` produce byte-identical output to the pre-ADR-0001
-  `addModel.js` templates** — if the shape of a freshly-generated concern ever needs to change,
-  update `lib/generators/thecore/model/templates/*.tt` here (the templates are now the single
-  source of truth; `thecore_code_extension` no longer renders its own).
+- **`--with-api-concern`/`--with-admin-concern`**: to change the shape of a freshly-generated concern,
+  update `lib/generators/thecore/model/templates/*.tt` here (the single source of truth;
+  `thecore_code_extension` no longer renders its own), and keep it clean for the line's cops (GEN-084).
 - **The Gemfile holds only `gemspec` and dev/test gems** (thecore ADR 0012/0014): the Dummy app
   bundles no other ATOM, so the runtime default modules of `model_driven_api` and
   `thecore_ui_rails_admin` are tested in those gems, not here.

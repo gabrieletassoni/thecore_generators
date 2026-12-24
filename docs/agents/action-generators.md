@@ -13,6 +13,13 @@ before writing anything — the generated action and its `assets.rb` line need R
 asset pipeline at the ATOM's boot. The starter JS of the three kinds writes the server's message
 with `textContent`, never `innerHTML` (thecore_generators#39).
 
+No `action.rb.tt` sets its visibility (GEN-081): RailsAdmin's default shows an action only to the users
+authorised for it. The file's body runs once, at boot, with no request (`bindings` is nil), so a value
+there (`visible? authorized?`, as until 3.23.0) breaks the boot. An option that depends on the request
+takes a block, by its name without the question mark: `visible do ... end`. `visible? do ... end` is not
+a spelling: rails_admin's `visible?` is only the reader, and ignores the block. A block replaces the
+default, so it starts with `authorized? &&`.
+
 ## `Thecore::Generators::CompanionFiles` (`lib/generators/thecore/companion_files.rb`)
 
 Shared by Thecore's own custom-action generators — introduced by `RootActionGenerator`
@@ -34,10 +41,9 @@ after_initialize.rb/assets.rb ensure-and-append logic and the locale-entry merge
 - `ensure_after_initialize_require!(require_line)` / `ensure_assets_precompile_line!(precompile_line)` —
   create `config/initializers/after_initialize.rb`/`assets.rb` from a fixed skeleton if absent,
   then idempotently insert/append the given line (`say_status :skip` instead of duplicating on
-  a re-run). Deliberately duplicates (does not share) `AssociationWiring::AFTER_INITIALIZE_TEMPLATE`
-  (`docs/agents/model-and-migration-generators.md`) — same structure/anchor, so the two compose fine regardless of which one creates the
-  file first, but kept independent to avoid touching already-shipped Phase 1 code for this
-  ticket.
+  a re-run). "Already there" also covers the form earlier releases wrote and the one `rubocop -A` turned it
+  into (`ActionCompanion.required?`, shared with check_practices; the precompile line by its file names).
+  The inserted `require` follows the file's own indentation.
 - `write_action_locale_entries!(key, title)` — writes an `admin.actions.<key>` entry
   (`menu`/`title`/`breadcrumb`, all set to `title`) into **every** `*.yml` file already present
   under `config/locales` (`en.yml`/`it.yml` are created first, and only then, when the directory
@@ -101,9 +107,9 @@ in the host app, mirroring `docs/adr/0001-main-app-actions-live-in-config.md` in
 `thecore_code_extension` — Zeitwerk would eager-load a constant-less action file under `lib/`
 in the host app), `CompanionFiles` (for everything placed at a fixed relative path regardless
 of context), and `ActionCompanion` (everything else — see above). The action file's own
-template (`templates/action.rb.tt`) is a byte-for-byte port of `addRootAction.js`'s
-`action.rb` template — same `RailsAdmin::Config::Actions.add_action` body, fetch/JSON,
-`ActionCable.server.broadcast` example. `templates/action.html.erb.tt` uses Rails' own
+template (`templates/action.rb.tt`) is a port of `addRootAction.js`'s `action.rb` template: same
+`RailsAdmin::Config::Actions.add_action` body, fetch/JSON, `ActionCable.server.broadcast` example. Like the
+other two kinds', it is written clean for the ATOM CI line's cops (GEN-084). `templates/action.html.erb.tt` uses Rails' own
 `<%%= %>`-escaping convention (a literal `<%%` in the `.tt` source renders as a literal `<%` in
 the generated `.html.erb`) so the *generated file's own* ERB (`stylesheet_link_tag`,
 `rails_admin.<name>_path`) survives generation-time rendering untouched.
@@ -114,7 +120,7 @@ the generated `.html.erb`) so the *generated file's own* ERB (`stylesheet_link_t
 `addMemberAction.js` (thecore_generators#12). Structurally identical to `RootActionGenerator`
 (same three `include`s, `action_kind "member_action"` instead of `"root_action"`, same thin
 task methods verbatim) — only its own `templates/action.rb.tt`/`action.html.erb.tt`/
-`action.js.tt` differ, a byte-for-byte port of `addMemberAction.js`'s own templates.
+`action.js.tt` differ, a port of `addMemberAction.js`'s own templates.
 **`action.rb.tt`** is the real behavioral difference: RailsAdmin `:member` action type,
 `http_methods [:get, :patch]`, controller branches on XHR GET (`request.xhr? &&
 request.get?` → JSON) vs. form PATCH (`request.patch?` → redirect), instead of Root's single
@@ -142,7 +148,7 @@ ports — `addCollectionAction.js` never existed; `checkPractices.js`/this gem's
 check have audited `collection_actions` since the Actions check shipped
 (thecore_generators#14), but nothing ever generated them until now. Its own
 `templates/action.rb.tt` therefore deliberately mirrors `RootActionGenerator`'s simplicity
-(`add_action "<name>", :base, :collection do ... end`, a minimal GET/JSON example with an
+(`add_action '<name>', :base, :collection do ... end`, a minimal GET/JSON example with an
 `ActionCable.server.broadcast`) rather than the real, more complex, hand-written
 `save_filters.rb`/`load_filters.rb` pattern already living in `thecore_ui_rails_admin` (see
 that gem's own `lib/collection_actions/`) — a generator's starter template exists to be
