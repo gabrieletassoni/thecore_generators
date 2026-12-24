@@ -53,14 +53,8 @@ end
 gem "devise"
 gem "cancancan"
 gem "rails_admin"
-# `rails_admin:install --asset=sprockets` (below) also unconditionally appends its own
-# `gem 'sassc-rails'` line via its `configure_for_sprockets` step -- verified against
-# the installed rails_admin 3.3.0 source, that step does nothing else. The resulting
-# duplicate is harmless (empirically confirmed: `bundle lock` against two identical,
-# unconstrained `gem` lines warns "lists the gem more than once" but resolves and
-# exits 0) -- not worth a fragile post-install dedupe for a cosmetic Gemfile wart, and
-# this declaration must stay regardless, since sassc-rails needs to be active even
-# when the installer chain below is declined.
+# Needed also when the installer chain below is declined. `rails_admin:install --asset=sprockets`
+# appends it again: the chain drops the repeated line.
 gem "sassc-rails"
 
 # --- Floors and pins ----------------------------------------------------------
@@ -405,6 +399,9 @@ def run_thecore_installers
   # would silently break a regex-based removal with no error raised anywhere).
   route "# mount RailsAdmin::Engine -- thecore_ui_rails_admin's engine routes already mount it"
   generate "rails_admin:install", "app", "--asset=sprockets"
+  # It appended a second `sassc-rails` line, at which Bundler would warn from here on (GEN-080).
+  gemfile = File.join(destination_root, "Gemfile")
+  File.write(gemfile, Thecore::Generators::RepoFiles.without_repeated_gems(File.read(gemfile)))
   run_rails_and_thecore_installers
 end
 

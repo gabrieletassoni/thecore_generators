@@ -87,7 +87,8 @@ template a pipe for stdin also when a person answers.
   Rails' own CI (`.github/workflows/ci.yml`, `.github/dependabot.yml`, `bin/ci`, `config/ci.rb`) is
   removed: one CI, the line's.
 - **After the bundle**: the installer chain when chosen (GEN-070: `bundle install`, `devise:install
-  --orm=active_record`, `rails_admin:install app --asset=sprockets`, `active_storage:install`,
+  --orm=active_record`, `rails_admin:install app --asset=sprockets` and the removal of the `sassc-rails`
+  line it repeats (`RepoFiles.without_repeated_gems`, GEN-080), `active_storage:install`,
   `action_text:install`, `bundle install`, `action_mailbox:install`, `erd:install`,
   `thecore_backend_commons:install`, `thecore_background_jobs:install`), then `bundle lock
   --add-checksums` (the line's SBOM job reads every gem's sha256 from the lock) and `rubocop -A` on this gem's

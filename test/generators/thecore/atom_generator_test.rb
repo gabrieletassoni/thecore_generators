@@ -99,7 +99,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
 
   # ADR 0012: with no --with the ATOM depends on Rails alone, is on the ATOM CI line from its first
   # commit, and its own suite passes the way the line's test job runs it.
-  test "GEN-041, GEN-042, GEN-043, GEN-044, GEN-045, GEN-046, GEN-047, GEN-049, GEN-050, GEN-051, GEN-052 with no --with, generates a minimal ATOM on the ATOM CI line whose suite passes" do
+  test "GEN-041, GEN-042, GEN-043, GEN-044, GEN-045, GEN-046, GEN-047, GEN-049, GEN-050, GEN-051, GEN-052, GEN-080 with no --with, generates a minimal ATOM on the ATOM CI line whose suite passes" do
     output = run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS
 
     atom = "tcp_debugger"
@@ -232,6 +232,18 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
       assert_includes content, "`.github/workflows/gempush.yml` is a thin caller of the ATOM CI line `atom-ci/v3`"
       assert_includes content, "publishes the gem to rubygems.org only when every job is green"
     end
+
+    # Its bundle has no rubocop: nothing it says runs it through Bundler.
+    Dir.glob("**/*", File::FNM_DOTMATCH, base: File.join(destination_root, atom)).each do |path|
+      full = File.join(destination_root, atom, path)
+      refute_includes File.read(full).scrub, "bundle exec rubocop", path if File.file?(full)
+    end
+    # GEN-080: no gem twice, in the Gemfile or between it and the gemspec.
+    declared = %w[Gemfile tcp_debugger.gemspec].flat_map do |path|
+      File.read(File.join(destination_root, atom, path)).scan(/^\s*(?:gem|\w+\.add_\w*dependency)[ (]+["']([^"']+)["']/).flatten
+    end
+    assert_includes declared, "rails"
+    assert_equal declared.uniq, declared, "expected every gem declared once"
 
     # Content only: no git repository, no file outside the ATOM's folder (no host Gemfile entry).
     assert_no_directory "#{atom}/.git"

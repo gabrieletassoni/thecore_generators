@@ -13,7 +13,7 @@ bundle install
 # Once: <%= gem_name %>_test on the PG* server (test/dummy/config/database.yml)
 <%= ATOM_CREATE_TEST_DATABASE %>
 <%= ATOM_RUN_TESTS %>   # as the ATOM CI line runs it, never on a DATABASE_URL
-rubocop                                     # the line's cops (.rubocop.yml)
+rubocop                                     # the line's cops (.rubocop.yml); the installed gem, as CI's lint: not in this bundle
 ```
 
 Every runtime dependency, Rails included, is in `<%= gem_name %>.gemspec`, an ATOM dependency as
