@@ -70,6 +70,9 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   line's (network), and the offline autocorrect's config.
 - `test/generators/thecore/workspace_layout_test.rb` — `atoms_dir`, the outside-a-Workspace error, ATOM
   worktrees. `host_bundle_test.rb` — which ATOMs an app's lock resolves.
+- `test/generators/thecore/action_visibility_test.rb` — the generated actions loaded by the real
+  rails_admin, in their own process (`test/support/action_visibility.rb`), so this suite's never has it.
+  With real users in a real app: S3 (`test/support/generated_actions_app.rb`, copied into the app).
 - `test/support/check_practices_fixtures.rb` — shared fixture-writing/cleanup/task-invocation
   helpers (`write_fixture`, `register_cleanup_for`, `snapshot_existing_file!`,
   `register_action_fix_cleanup!`, `invoke_task`/`invoke_with_argv`) for both
@@ -109,7 +112,8 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   so `rails new`/`rails plugin new` in the template and ATOM tests generate 8.1 apps and ATOMs.
   Rails 7.2 is no longer supported (until 3.19.x the gemspec accepted `railties >= 7.2`).
 - Bundle: `gemspec` + `pg`, `minitest`, `minitest-reporters`, and `rubocop` 1.93.0 /
-  `rubocop-rails` 2.38.0 (the ATOM CI line's pins, for the `thecore:atom` lint check). No other
+  `rubocop-rails` 2.38.0 (the ATOM CI line's pins, for the `thecore:atom` lint check), and
+  `rails_admin` (`require: false`, unlocked 3.x as a new app resolves it, for GEN-081). No other
   ATOM: the Dummy app has no Devise, CanCanCan, `User` or `Ability` (thecore ADR 0014). The App
   template's `cable.yml` is compared byte for byte with `thecore_backend_commons`' installer
   template read from its `release/3` on GitHub. Child `rails new` processes run with
@@ -119,6 +123,9 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   breaks on Minitest 6).
 - Opt-in seam, defined only when its variable is set (the default suite has no skips): S3
   (`THECORE_REAL_INSTALL=1`, the App template's real installer chain, `docs/agents/app-template.md`).
+  The generated app bundles `thecore_generators ~> <this minor>` and generates actions with it: before a
+  version is published, and after every template change, build this checkout's gem and install it where
+  the app's bundle looks (`gem install --force --ignore-dependencies`, with `-i` when `BUNDLE_PATH` is set).
 - Offline proof: `test/support/offline.rb`, preloaded with `RUBYOPT=-r...` into every `rails new` and
   `thecore-atom` the tests start, makes every TCP connection of those processes and their children
   fail and writes it to `OFFLINE_LOG`: the tests require that file not to exist (#57: generating fetches

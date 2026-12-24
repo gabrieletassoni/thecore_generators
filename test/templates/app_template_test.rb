@@ -125,7 +125,7 @@ class AppTemplateTest < ActiveSupport::TestCase
   # own Gemfile). Nothing runs with
   # DATABASE_URL, which in the devcontainer names the host app's development database.
   if ENV["THECORE_REAL_INSTALL"] == "1"
-    test "GEN-070, GEN-080 with installers the app migrates, passes its tests and eager-loads" do
+    test "GEN-070, GEN-080, GEN-081 with installers the app migrates, passes its tests and eager-loads" do
       Dir.mktmpdir do |dir|
         app_path = File.join(dir, "thecore_s3_app")
         env = {
@@ -186,19 +186,15 @@ class AppTemplateTest < ActiveSupport::TestCase
             text.match?(/solid_cache|kamal|thrust|sidekiq|redis/i)
           end
           assert_empty leftovers, "expected no file to reference Solid Cache, Kamal, Thruster, Sidekiq or Redis"
+          assert_generated_actions_work(run, app_path, test_env)
           # Production boots on Solid Queue (set by thecore_background_jobs) and Solid Cable, one
           # database, no REDIS_URL. The Thecore engines read their settings at boot, so it connects
           # to this test's own throwaway test database, never another one.
-          s3_database_url = URI::Generic.build(
-            scheme: "postgres", host: ENV.fetch("PGHOST", "db"), port: ENV.fetch("PGPORT", 5432).to_i,
-            userinfo: "#{ENV.fetch("PGUSER", "postgres")}:#{ENV.fetch("PGPASSWORD", "postgres")}",
-            path: "/#{File.basename(app_path)}_test"
-          ).to_s
           prod = run.call("bin/rails", "runner",
             'print [ActiveJob::Base.queue_adapter_name, ActionCable.server.config.cable["adapter"], ' \
             'ActiveRecord::Base.configurations.configs_for(env_name: "production").map(&:name)].inspect',
             chdir: app_path, extra: { "RAILS_ENV" => "production", "SECRET_KEY_BASE_DUMMY" => "1",
-                                      "REDIS_URL" => nil, "DATABASE_URL" => s3_database_url })
+                                      "REDIS_URL" => nil, "DATABASE_URL" => s3_database_url(app_path) })
           assert_includes prod, '["solid_queue", "solid_cable", ["primary"]]'
 
           # A page with the app's own layout renders (its stylesheet resolves in Sprockets).
@@ -211,6 +207,33 @@ class AppTemplateTest < ActiveSupport::TestCase
         end
       end
     end
+  end
+
+  # GEN-081: the three generated actions in a real app. Each `rails generate` boots it with the actions
+  # before it; then real users (Devise, CanCanCan) see their links, and open them, only when allowed. The
+  # actions come from the thecore_generators the app bundles, checked to be this checkout's version of them.
+  def assert_generated_actions_work(run, app_path, test_env)
+    # The gem is in the development group: that environment, on this test's own throwaway database.
+    generate_env = { "RAILS_ENV" => "development", "DATABASE_URL" => s3_database_url(app_path) }
+    %w[root member collection].each do |kind|
+      run.call("bin/rails", "generate", "thecore:#{kind}_action", "ping_#{kind}", chdir: app_path, extra: generate_env)
+      template = File.expand_path("../../lib/generators/thecore/#{kind}_action/templates/action.rb.tt", __dir__)
+      assert_equal File.read(template).gsub("<%= file_name %>", "ping_#{kind}"),
+        File.read(File.join(app_path, "config/#{kind}_actions/ping_#{kind}.rb")),
+        "the app bundles another thecore_generators: build and install this checkout's gem first"
+    end
+    FileUtils.cp(File.expand_path("../support/generated_actions_app.rb", __dir__),
+      File.join(app_path, "test/integration/generated_actions_test.rb"))
+    output = run.call("bin/rails", "test", "test/integration/generated_actions_test.rb", chdir: app_path, extra: test_env)
+    assert_match(/2 runs, \d+ assertions, 0 failures, 0 errors, 0 skips/, output)
+  end
+
+  def s3_database_url(app_path)
+    URI::Generic.build(
+      scheme: "postgres", host: ENV.fetch("PGHOST", "db"), port: ENV.fetch("PGPORT", 5432).to_i,
+      userinfo: "#{ENV.fetch("PGUSER", "postgres")}:#{ENV.fetch("PGPASSWORD", "postgres")}",
+      path: "/#{File.basename(app_path)}_test"
+    ).to_s
   end
 
   # Rails 8's runtime defaults the Thecore 3 stack replaces (thecore_generators#27, stage 1).

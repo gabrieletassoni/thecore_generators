@@ -37,6 +37,11 @@ links.
   `thecore:check_practices` find ATOMs in the Workspace's `atoms/` next to `apps/` and `worktrees/`,
   never `vendor/submodules`; an ATOM's worktree under `worktrees/` is a target too, and check_practices from
   an app covers only the ATOMs its bundle uses (GEN-006..GEN-011, GEN-055, GEN-074, GEN-079).
+- **Root, member and collection actions**: the generated file no longer has `visible? authorized?`, which
+  Ruby evaluated while the app booted, before any request: with rails_admin 3.3 the app and every later
+  `rails` command stopped with `undefined method '[]' for nil`. Being shown only to the users authorised
+  for it is RailsAdmin's default; the commented example that narrows it is a `visible do` block and keeps
+  the authorisation (GEN-081). In an action generated before, delete the line.
 
 ## 3.23.0
 
