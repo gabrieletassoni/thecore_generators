@@ -238,7 +238,7 @@ thecore_generators … Do not hand-edit the generated section …"), then `modul
 `extend ActiveSupport::Concern` / `included do` / `has_many :bars` / `end`; at the end of the class in
 `config/application.rb` it adds `initializer 'main_app.model_concerns', after:
 'thecore_backend_commons.default_modules' do |app|` with an `app.config.to_prepare do` block holding
-`Foo.include MainAppConcernFoo`, and a comment that says why. `after_initialize.rb` is not touched. Changed in
+`Foo.include MainAppConcernFoo`, and a comment that says why; a class without a comment gets one (GEN-084). `after_initialize.rb` is not touched. Changed in
 3.23.0 (Odoo 7868): before it, the registration went into `after_initialize.rb`.
 
 **GEN-016 Later references add lines, never duplicates.** Given that concern, when
@@ -325,7 +325,10 @@ migration generators write, in an app or an ATOM, then the ATOM CI line's ruboco
 `rubocop -A` first: frozen string literal, single quotes, nested modules, a documentation comment on every
 class and module (a model's holds a `TODO` to fill in), no empty `else`. Migrations keep Rails' own form: the
 line excludes `db/`. Since 3.24.0 (#57): before it, `Style/EmptyElse` in the root and collection actions and
-`Style/Documentation` in models and concerns were left even after `rubocop -A`.
+`Style/Documentation` in models and concerns were left even after `rubocop -A`. The files a generator only
+edits count too: a new app and a new ATOM pass, whole, after each generator. The class that receives the first
+`model_concerns` registration has a comment and no empty first line: `thecore:atom` writes the engine's, and
+an `engine.rb` or `config/application.rb` without one, as older ones are, gets it with the registration.
 
 **GEN-085 A fixture that can't load yet is commented out.** Given an app with no `test/fixtures/vehicles.yml`
 defining `one` and `two` (typically because `Vehicle` is an ATOM's), when `bin/rails g model Stop
@@ -635,6 +638,7 @@ has the same content as the line's. Fixed in 3.21.0 (#43): before it, no `.env*`
 **GEN-048 Free text in generated Ruby is written as given.** Given `--summary='Sum \0 with "q" #{x}'`,
 then `lib/<name>.rb` gets the comment `# Sum \0 with "q" #{x}` above `module <ClassName>`
 (whitespace runs collapsed to one space); the empty engine route block gets `# This ATOM's routes.`;
+the `Engine` class gets a comment (GEN-084);
 the author goes into `MIT-LICENSE` the same way. Fixed in 3.21.0 (#42): before it, the text was a
 `gsub_file` replacement string, so `\0` became the matched `module <ClassName>`.
 
