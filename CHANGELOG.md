@@ -7,8 +7,8 @@ links.
 
 - **Nothing fetched**: the App template and `thecore:atom` no longer read thecore's `samples/`
   (`SampleFetcher` and `THECORE_SAMPLES_SOURCE` are gone): every file they write ships in this gem
-  (`lib/generators/thecore/repo_files/`, `Thecore::Generators::RepoFiles`), so a gem version always
-  writes the same repo, and generating needs no network (GEN-065, GEN-076).
+  (`lib/generators/thecore/repo_files/`, `Thecore::Generators::RepoFiles`), so a gem version always writes the same repo, and generating needs no network: the autocorrect reads the line's rubocop
+  base from the gem's copy (GEN-049, GEN-065, GEN-076).
 - **App template**: no `.devcontainer/`, no `vendor/submodules`/`vendor/external`, no
   `.thecore-template-version`, no test-helper `DATABASE_URL` rewrite. It writes the slim `CLAUDE.md`,
   the Workspace's standard `config/database.yml` (GEN-078), Rails' `.gitignore` (also with
@@ -17,21 +17,24 @@ links.
   `THECORE_APP_TEMPLATE_FORGE` (`github` or `gitlab`, required non-interactively) taking every job of
   the ATOM CI line, all blocking (host tests with the coverage floor, lint, brakeman and bundler-audit,
   practices, pins, SBOM, licence gate; GEN-077), `.coverage-floor.yml`, `.rubocop.yml`/`.rubocop` on
-  the line's cops, a `version` file, the app's licence (`THECORE_APP_TEMPLATE_LICENCE`, SPDX, default
-  `MIT` with `MIT-LICENSE`) and a health check test. ATOMs are pinned `~> MAJOR.MINOR` (the line's pins
+  the line's cops, a `version` file, the app's licence (`THECORE_APP_TEMPLATE_LICENCE`, an SPDX id or
+  expression or `proprietary`, required non-interactively and asked otherwise; `MIT` adds `MIT-LICENSE`) and a health check test. ATOMs are pinned `~> MAJOR.MINOR` (the line's pins
   job, thecore#54), rubocop and rubocop-rails at the line's versions, `image_processing ~> 2.3`
   (GHSA-jm85-wxjw-3vv5, GHSA-v99p-m5vm-fqqc). After the bundle: `bundle lock --add-checksums` and
-  `rubocop -A`. Run it from the installed gem: `-m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"`.
+  an offline `rubocop -A`. Run it from the installed gem: `-m "$(dirname "$(gem which thecore_generators)")/templates/app_template.rb"`.
 - **`thecore:atom` / `thecore-atom`**: the new `thecore-atom` executable creates the ATOM in `./NAME`
   outside any app (from a Rails app it refuses); no git repository, no host Gemfile entry. `--forge`
   (`github` or `gitlab`, required non-interactively) chooses the one CI caller written, now with the
-  licence gate blocking and a `.coverage-floor.yml`; the Dummy app gets the standard `database.yml`
+  licence gate blocking and a `.coverage-floor.yml` (what a fresh ATOM measures, as an app's is what a fresh
+  app measures); the Dummy app gets the standard `database.yml`
   instead of the `DATABASE_URL` rewrite in `boot.rb`; `CLAUDE.md` is the gem's slim one; `--with`
   reads the host's versions from `--lockfile` (default `Gemfile.lock`); `rails plugin new` runs with
-  `--skip-bundle` (GEN-036..GEN-053, GEN-075).
+  `--skip-bundle`; the printed test commands ignore a `DATABASE_URL`, as the line does (GEN-036..GEN-053,
+  GEN-075).
 - **Workspace layout**: `--atom=NAME`, the cwd detection, the cross-boundary association hints and
   `thecore:check_practices` find ATOMs in the Workspace's `atoms/` next to `apps/` and `worktrees/`,
-  never `vendor/submodules` (GEN-006..GEN-011, GEN-055, GEN-074).
+  never `vendor/submodules`; an ATOM's worktree under `worktrees/` is a target too, and check_practices from
+  an app covers only the ATOMs its bundle uses (GEN-006..GEN-011, GEN-055, GEN-074, GEN-079).
 
 ## 3.23.0
 

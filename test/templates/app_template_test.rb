@@ -1,5 +1,6 @@
 require "test_helper"
 require "generators/thecore/repo_files"
+require "generators/thecore/line_rubocop"
 require "open3"
 require "tmpdir"
 require "json"
@@ -49,6 +50,8 @@ class AppTemplateTest < ActiveSupport::TestCase
       assert_thecore3_runtime_practices(app_path)
       assert_same_as_rails_skip_switches(app_path)
       assert_repo_files(app_path, "github", "MIT")
+      assert_autocorrects_offline(app_path)
+      assert_no_connection_attempt(dir)
 
       github = YAML.safe_load(File.read(File.join(app_path, ".github/workflows/ci.yml")))
       triggers = github.fetch(true, github["on"])
@@ -77,16 +80,16 @@ class AppTemplateTest < ActiveSupport::TestCase
     end
   end
 
-  test "GEN-065, GEN-066, GEN-076, GEN-077 with GitLab and another licence, the GitLab CI of the line, offline" do
+  test "GEN-065, GEN-066, GEN-076, GEN-077 with GitLab and a proprietary licence, the GitLab CI of the line, offline" do
     Dir.mktmpdir do |dir|
       app_path = File.join(dir, "other-app")
 
       stdout, stderr, status = spawn_rails_new(app_path, chdir: dir, forge: "gitlab",
-        extra_env: { "THECORE_APP_TEMPLATE_LICENCE" => "Apache-2.0" })
+        extra_env: { "THECORE_APP_TEMPLATE_LICENCE" => "proprietary" })
       assert status.success?, "`rails new -m app_template.rb` failed:\n#{stdout}\n#{stderr}"
 
-      assert_repo_files(app_path, "gitlab", "Apache-2.0")
-      refute File.exist?(File.join(app_path, "MIT-LICENSE")), "expected no MIT licence for an Apache-2.0 app"
+      assert_repo_files(app_path, "gitlab", RepoFiles::PROPRIETARY_LICENCE)
+      refute File.exist?(File.join(app_path, "MIT-LICENSE")), "expected no MIT licence for a proprietary app"
       refute File.exist?(File.join(app_path, ".github")), "expected only the chosen forge's CI"
 
       gitlab = YAML.safe_load(File.read(File.join(app_path, ".gitlab-ci.yml")))
@@ -94,7 +97,7 @@ class AppTemplateTest < ActiveSupport::TestCase
                     { "remote" => "#{LINE}/ci/gitlab/host-security.yml" }], gitlab["include"]
       assert_equal "$ATOM_CI_JOB_IMAGE", gitlab["image"]
       line = gitlab[".atom-ci-line"]
-      assert_equal({ "ATOM_CI_SBOM_APP_NAME" => "other-app", "ATOM_CI_SBOM_APP_LICENCE" => "Apache-2.0",
+      assert_equal({ "ATOM_CI_SBOM_APP_NAME" => "other-app", "ATOM_CI_SBOM_APP_LICENCE" => "LicenseRef-Bancolini-Proprietary",
                      "ATOM_CI_SBOM_SUPPLIER" => "$CI_PROJECT_ROOT_NAMESPACE" }, line["variables"])
       assert_match(%r{git -C \.atom-ci fetch --quiet --depth 1 https://github\.com/gabrieletassoni/thecore\.git "\$ref"},
         line["before_script"].join)
@@ -109,6 +112,7 @@ class AppTemplateTest < ActiveSupport::TestCase
       ref_script = line["before_script"].join[/ref="\$\(sed -nE '([^']+)'/, 1]
       ref, = Open3.capture2("sed", "-nE", ref_script, File.join(app_path, ".gitlab-ci.yml"))
       assert_equal "atom-ci/v3", ref.lines.first.to_s.strip
+      assert_no_connection_attempt(dir)
     end
   end
 
@@ -127,6 +131,7 @@ class AppTemplateTest < ActiveSupport::TestCase
         env = {
           "THECORE_APP_TEMPLATE_NON_INTERACTIVE" => "1",
           "THECORE_APP_TEMPLATE_FORGE" => "github",
+          "THECORE_APP_TEMPLATE_LICENCE" => "MIT",
           "THECORE_APP_TEMPLATE_RUN_INSTALLERS" => "true",
           "DATABASE_URL" => nil,
           "RAILS_ENV" => nil,
@@ -356,7 +361,7 @@ class AppTemplateTest < ActiveSupport::TestCase
   # leaves `rails new`'s own skeleton as Rails wrote it.
   test "GEN-069 non-interactively a missing or invalid RUN_INSTALLERS, FORGE or LICENCE aborts before any write" do
     valid = { "THECORE_APP_TEMPLATE_NON_INTERACTIVE" => "1", "THECORE_APP_TEMPLATE_RUN_INSTALLERS" => "false",
-              "THECORE_APP_TEMPLATE_FORGE" => "github" }
+              "THECORE_APP_TEMPLATE_FORGE" => "github", "THECORE_APP_TEMPLATE_LICENCE" => "MIT" }
     {
       { "THECORE_APP_TEMPLATE_RUN_INSTALLERS" => nil } =>
         "THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_RUN_INSTALLERS is not -- " \
@@ -368,8 +373,11 @@ class AppTemplateTest < ActiveSupport::TestCase
         "\"github\" or \"gitlab\" to say which forge's CI the app gets.",
       { "THECORE_APP_TEMPLATE_FORGE" => "bitbucket" } =>
         'THECORE_APP_TEMPLATE_FORGE must be one of github, gitlab, got "bitbucket".',
+      { "THECORE_APP_TEMPLATE_LICENCE" => nil } =>
+        "THECORE_APP_TEMPLATE_NON_INTERACTIVE is set but THECORE_APP_TEMPLATE_LICENCE is not -- set it to " \
+        "the SPDX id of the app's licence (e.g. \"MIT\" for a public app) or to \"proprietary\".",
       { "THECORE_APP_TEMPLATE_LICENCE" => "MIT; rm -rf" } =>
-        'THECORE_APP_TEMPLATE_LICENCE must be an SPDX licence id or expression, got "MIT; rm -rf".'
+        'THECORE_APP_TEMPLATE_LICENCE must be an SPDX licence id or expression, or "proprietary", got "MIT; rm -rf".'
     }.each do |env, message|
       Dir.mktmpdir do |dir|
         app_path = File.join(dir, "sample_app")
@@ -389,17 +397,21 @@ class AppTemplateTest < ActiveSupport::TestCase
   end
 
   # GEN-068: an app without Propshaft built for another asset pipeline gets the Sprockets warning.
-  # GEN-069: interactively, without THECORE_APP_TEMPLATE_FORGE, the forge is asked after the installers.
-  test "GEN-068, GEN-069 the asset pipeline warning; interactively the forge is asked" do
+  # GEN-069: interactively, unset, the forge and the licence are asked after the installers.
+  test "GEN-068, GEN-069 the asset pipeline warning; interactively the forge and the licence are asked" do
     Dir.mktmpdir do |dir|
       app_path = File.join(dir, "sample_app")
-      stdout, stderr, status = spawn_rails_new(app_path, chdir: dir, stdin: "no\ngitlab\n",
-        flags: ["--skip-asset-pipeline"])
+      stdout, stderr, status = spawn_rails_new(app_path, chdir: dir, stdin: "no\ngitlab\n\nmit\n",
+        flags: ["--skip-asset-pipeline"], extra_env: { "THECORE_APP_TEMPLATE_LICENCE" => nil })
 
       assert status.success?, "`rails new --skip-asset-pipeline` failed:\n#{stdout}\n#{stderr}"
       assert_match(/warning\s+this template assumes --asset-pipeline=sprockets/, stdout)
       assert_includes stdout, "Which forge will host this app (its CI is written for it)? [github, gitlab]"
       assert File.exist?(File.join(app_path, ".gitlab-ci.yml")), stdout
+      # The blank answer is asked again, never a silent MIT.
+      assert_includes stdout, "Which licence does this app have (an SPDX id such as MIT, or proprietary)?"
+      assert_includes stdout, '"" is neither an SPDX id or expression nor `proprietary`'
+      assert_match(/ATOM_CI_SBOM_APP_LICENCE: MIT$/, File.read(File.join(app_path, ".gitlab-ci.yml")))
     end
   end
 
@@ -482,12 +494,12 @@ class AppTemplateTest < ActiveSupport::TestCase
     name = File.basename(app_path)
     read = ->(file) { File.read(File.join(app_path, file)) }
 
-    assert_equal RepoFiles.app_claude_md(name, forge, licence), read.call("CLAUDE.md")
-    assert_includes read.call("CLAUDE.md"), "`#{RepoFiles.ci_file(forge)}` runs every job of the ATOM CI line `atom-ci/v3`"
+    assert_equal RepoFiles.app_claude_md(app_name: name, forge: forge, licence: licence), read.call("CLAUDE.md")
+    assert_includes read.call("CLAUDE.md"), "`#{RepoFiles.app_ci_file(forge)}` runs every job of the ATOM CI line `atom-ci/v3`"
     assert_equal RepoFiles.database_yml, read.call("config/database.yml")
     # GEN-067: the tests' database is never the development one.
     assert_equal ["#{name.tr("-", "_")}_dev", "#{name.tr("-", "_")}_test"], database_names(app_path)
-    assert_equal({ "line" => 70, "branch" => 80 }, YAML.safe_load(read.call(".coverage-floor.yml")))
+    assert_equal({ "line" => 100, "branch" => 100 }, YAML.safe_load(read.call(".coverage-floor.yml")))
     assert_equal({ "inherit_from" => ["#{LINE}/ci/rubocop.yml"],
                    "Layout/LineLength" => { "Exclude" => ["config/initializers/devise.rb"] } },
       YAML.safe_load(read.call(".rubocop.yml")))
@@ -497,7 +509,7 @@ class AppTemplateTest < ActiveSupport::TestCase
     if licence == "MIT"
       assert_match(/\ACopyright \d{4} the #{name} authors\n\nPermission is hereby granted/, read.call("MIT-LICENSE"))
     end
-    assert File.exist?(File.join(app_path, RepoFiles.ci_file(forge))), "expected #{RepoFiles.ci_file(forge)}"
+    assert File.exist?(File.join(app_path, RepoFiles.app_ci_file(forge))), "expected #{RepoFiles.app_ci_file(forge)}"
 
     # Rails' own ignore list (also with --skip-git, as the Workspace runs it), then every Thecore repo's.
     entries = read.call(".gitignore").lines.map(&:strip)
@@ -508,6 +520,25 @@ class AppTemplateTest < ActiveSupport::TestCase
 
     FORBIDDEN.each { |path| refute File.exist?(File.join(app_path, path)), "expected no #{path} in a new app" }
     refute_match(/raw\.githubusercontent\.com.*samples|THECORE_SAMPLES/, read.call("CLAUDE.md"))
+  end
+
+  # GEN-076: what the template's `after_bundle` runs, with this suite's rubocop (the line's versions): the
+  # app is lint-clean on the gem's copy of the line's base, with an empty rubocop cache and no network.
+  def assert_autocorrects_offline(app_path)
+    dir = File.dirname(app_path)
+    env = { "BUNDLE_GEMFILE" => Bundler.default_gemfile.to_s, "RUBYOPT" => "-r#{OFFLINE} #{ENV.fetch("RUBYOPT", "")}",
+            "OFFLINE_LOG" => File.join(dir, "offline.log"), "RUBOCOP_CACHE_ROOT" => File.join(dir, "rubocop_cache") }
+    output, status = Thecore::Generators::LineRubocop.autocorrect(:app) do |arguments|
+      Open3.capture2e(env, "bundle exec rubocop #{arguments}", chdir: app_path)
+    end
+    assert status.success?, "expected no offence left offline:\n#{output}"
+    assert_match(/^# frozen_string_literal: true$/, File.read(File.join(app_path, "app/models/application_record.rb")))
+    assert_empty Dir.glob(".rubocop-https*", File::FNM_DOTMATCH, base: app_path)
+  end
+
+  def assert_no_connection_attempt(dir)
+    log = File.join(dir, "offline.log")
+    refute File.exist?(log), "expected no connection attempt, got:\n#{File.read(log) if File.exist?(log)}"
   end
 
   # The development and test databases of the app's database.yml, rendered as Rails renders it (ERB,
@@ -529,7 +560,8 @@ class AppTemplateTest < ActiveSupport::TestCase
   # `BUNDLE_GEMFILE` (rather than cwd) tells Bundler which bundle's `rails` to resolve: the suite's own,
   # which in the ATOM CI line's test job is its Gemfile.atom-ci wrapper, the one with the SimpleCov that
   # the job's RUBYOPT starts in every child Ruby process. test/support/offline.rb joins that RUBYOPT.
-  # The forge comes from THECORE_APP_TEMPLATE_FORGE; stdin answers the installer question ("no").
+  # A connection attempt, refused, is written to <chdir>/offline.log (assert_no_connection_attempt).
+  # The forge comes from THECORE_APP_TEMPLATE_FORGE, the licence is MIT; stdin answers the installer question ("no").
   # Options: extra_env (merged over the env above), flags (of `rails new`).
   def spawn_rails_new(app_path, chdir:, forge: nil, stdin: "no\n", **options)
     extra_env = options.fetch(:extra_env, {})
@@ -537,7 +569,9 @@ class AppTemplateTest < ActiveSupport::TestCase
     env = {
       "BUNDLE_GEMFILE" => Bundler.default_gemfile.to_s,
       "RUBYOPT" => "-r#{OFFLINE} #{ENV.fetch("RUBYOPT", "")}",
-      "THECORE_APP_TEMPLATE_FORGE" => forge
+      "OFFLINE_LOG" => File.join(chdir, "offline.log"),
+      "THECORE_APP_TEMPLATE_FORGE" => forge,
+      "THECORE_APP_TEMPLATE_LICENCE" => "MIT"
     }.merge(extra_env)
 
     Open3.capture3(

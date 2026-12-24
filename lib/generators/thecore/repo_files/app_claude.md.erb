@@ -17,7 +17,7 @@ bundle exec rubocop                   # the ATOM CI line's cops (.rubocop.yml)
 
 ## CI
 
-`<%= ci_file(forge) %>` runs every job of the ATOM CI line `<%= ATOM_CI_LINE %>`, all blocking: tests with the
+`<%= app_ci_file(forge) %>` runs every job of the ATOM CI line `<%= ATOM_CI_LINE %>`, all blocking: tests with the
 coverage floor in `.coverage-floor.yml` (raised by hand, never lowered), rubocop, brakeman and
 bundler-audit, practices, Gemfile pins, the SBOM and the licence gate. CI changes are made on the
 line, never here. ATOMs are pinned `gem "NAME", "~> X.Y"`, private ones inside their gem server's

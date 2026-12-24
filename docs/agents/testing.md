@@ -62,11 +62,14 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   called), the `thecore-atom` executable run offline in its own process, and two end-to-end
   generations (GitHub, no `--with`; GitLab, `--with=thecore_backend_commons` and a private
   `--gem-host`) that assert the files and then run the generated ATOM the way the ATOM CI line's lint
-  and test jobs do. These need the network (the ATOM's `bundle install`, the line's rubocop base).
+  and test jobs do. These need the network (the ATOM's `bundle install`, the line's rubocop base by URL when linting as CI does).
   See `docs/agents/atom-generator.md` for why its `destination` isn't under this gem's own `tmp/`.
 - `test/generators/thecore/repo_files_test.rb` — the standard `database.yml` naming rule (rendered
   in a clean process from Workspace, git and lone folders), forges, the gem shipping every repo file.
-- `test/generators/thecore/workspace_layout_test.rb` — `atoms_dir` and the outside-a-Workspace error.
+- `test/generators/thecore/line_rubocop_test.rb` — the gem's copy of the line's rubocop base against the
+  line's (network), and the offline autocorrect's config.
+- `test/generators/thecore/workspace_layout_test.rb` — `atoms_dir`, the outside-a-Workspace error, ATOM
+  worktrees. `host_bundle_test.rb` — which ATOMs an app's lock resolves.
 - `test/support/check_practices_fixtures.rb` — shared fixture-writing/cleanup/task-invocation
   helpers (`write_fixture`, `register_cleanup_for`, `snapshot_existing_file!`,
   `register_action_fix_cleanup!`, `invoke_task`/`invoke_with_argv`) for both
@@ -118,16 +121,18 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   (`THECORE_REAL_INSTALL=1`, the App template's real installer chain, `docs/agents/app-template.md`).
 - Offline proof: `test/support/offline.rb`, preloaded with `RUBYOPT=-r...` into every `rails new` and
   `thecore-atom` the tests start, makes every TCP connection of those processes and their children
-  fail (#57: generating fetches nothing).
+  fail and writes it to `OFFLINE_LOG`: the tests require that file not to exist (#57: generating fetches
+  nothing, and doesn't try).
 - Workspace layout: generator test destinations are `tmp/generator_test/<name>/apps/host`, so their
   ATOMs (`AtomFixture`) are `tmp/generator_test/<name>/atoms/<atom>`; the check_practices tests run in
   test/dummy, outside a Workspace, so `WorkspaceAtomsStub` answers `WorkspaceContext.atoms_dir` with
-  `tmp/check_practices_workspace/atoms` for each test.
+  `tmp/check_practices_workspace/atoms` for each test, and `build_atom_fixture!` lists the ATOM in a
+  `test/dummy/Gemfile.lock` (`bundled: false` leaves it out).
 
-Local runs in the devcontainer: the end-to-end `thecore:atom` tests run the generated ATOM's
-`RAILS_ENV=test bin/rails db:create`, the command its next steps print (#55), which creates the test
-database also under the devcontainer's `DATABASE_URL` (a plain `db:create` with a URL creates only the
-development one). Their
+Local runs in the devcontainer: the end-to-end `thecore:atom` tests run the very commands the generated
+ATOM's next steps and `CLAUDE.md` print, `(cd test/dummy && env -u DATABASE_URL RAILS_ENV=test bin/rails
+db:create)` and `env -u DATABASE_URL bundle exec rake test`, which create and use `<atom>_test` on the
+`PG*` server also under a `DATABASE_URL` (#55; the line's test job unsets it too). Their
 child `bundle exec` processes run outside this gem's bundle path (`Bundler.with_unbundled_env`), so
 this gem's bundle must also be installed where they look (`env -u BUNDLE_APP_CONFIG bundle install`
 once).

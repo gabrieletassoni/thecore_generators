@@ -29,12 +29,37 @@ module Thecore
       WORKSPACE_GEMFILE = 'Gemfile.workspace'
 
       # The coverage floor a new repo starts with (.coverage-floor.yml): the line's test job fails below
-      # it, and the host test job also when it is lowered (thecore#55). A deliberate start value below
-      # what a freshly generated repo measures on the line (an app with its health check test: 100% line
-      # and branch; an ATOM: 71.42% line, since its version.rb loads with the gemspec before SimpleCov
-      # starts, 100% branch), so the first pipeline is green. Raised by hand as tests are written,
-      # never lowered.
-      COVERAGE_FLOOR = { 'line' => 70, 'branch' => 80 }.freeze
+      # it, and the host test job also when it is lowered (thecore#55). It is what a freshly generated
+      # repo measures on the line, rounded down, so the first pipeline is green and nothing is lost
+      # after it: an app with its health check test measures 100% line and branch (CI eager-loads it);
+      # an ATOM 71.42% line (its version.rb loads with the gemspec, before SimpleCov starts) and 100%
+      # branch. Raised by hand as tests are written, never lowered.
+      COVERAGE_FLOORS = {
+        app: { 'line' => 100, 'branch' => 100 }.freeze,
+        atom: { 'line' => 71, 'branch' => 100 }.freeze
+      }.freeze
+
+      # The CI file of each forge, for a host app and for an ATOM.
+      CI_FILES = {
+        'github' => { app: '.github/workflows/ci.yml', atom: '.github/workflows/gempush.yml' }.freeze,
+        'gitlab' => { app: '.gitlab-ci.yml', atom: '.gitlab-ci.yml' }.freeze
+      }.freeze
+
+      # The public gem server, where the base gems are published. Any other host is a private one.
+      RUBYGEMS_HOST = 'rubygems.org'
+
+      # Licence policy (thecore ADR 0015): the licence of a first-party, proprietary repo, an ATOM on a
+      # private gem server or a host app that isn't public.
+      PROPRIETARY_LICENCE = 'LicenseRef-Bancolini-Proprietary'
+      # What a caller may write instead of an SPDX id, any case.
+      LICENCE_NAMES = { 'proprietary' => PROPRIETARY_LICENCE, 'mit' => 'MIT' }.freeze
+      SPDX_EXPRESSION = /\A[A-Za-z0-9.+:() -]+\z/
+
+      # How an ATOM's own suite runs, for the next steps `thecore:atom` prints and its CLAUDE.md: like the
+      # line's test job (ci/bin/test), the test database is created on the PG* server and a DATABASE_URL
+      # of the shell never wins over it (thecore_generators#55).
+      ATOM_CREATE_TEST_DATABASE = '(cd test/dummy && env -u DATABASE_URL RAILS_ENV=test bin/rails db:create)'
+      ATOM_RUN_TESTS = 'env -u DATABASE_URL bundle exec rake test'
 
       TEMPLATES = File.expand_path('repo_files', __dir__)
 
@@ -49,6 +74,17 @@ module Thecore
       def forge(value)
         name = value.to_s.strip.downcase
         FORGES.include?(name) ? name : nil
+      end
+
+      # The licence named by a caller, an SPDX id or expression or a LICENCE_NAMES name, or nil.
+      def licence(value)
+        name = value.to_s.strip
+        name = LICENCE_NAMES.fetch(name.downcase, name)
+        name.match?(SPDX_EXPRESSION) ? name : nil
+      end
+
+      def rubygems_host?(gem_host)
+        gem_host.to_s.casecmp?(RUBYGEMS_HOST)
       end
 
       def thecore_generators_requirement
@@ -71,34 +107,29 @@ module Thecore
         template('gitignore')
       end
 
-      def coverage_floor_yml
-        render('coverage-floor.yml.erb')
-      end
-
-      # The line's rubocop base, inherited by URL (thecore ADR 0011); `--ignore-parent-exclusion` goes in
-      # `.rubocop`. ATOMs also disable Gemspec/RequireMFA: the line publishes with an API key.
-      def rubocop_yml(kind)
-        render('rubocop.yml.erb', kind: kind)
+      # `kind` is :app or :atom.
+      def coverage_floor_yml(kind)
+        render('coverage-floor.yml.erb', floor: COVERAGE_FLOORS.fetch(kind))
       end
 
       # A host app's CI for its forge: every job of the ATOM CI line, blocking. Returns { path => content }.
       # The licence is the app's own (an SPDX id or expression), which its SBOM declares and the licence
       # gate checks.
-      def app_ci(forge, app_name, licence)
+      def app_ci(app_name:, forge:, licence:)
+        path = app_ci_file(forge)
         locals = { app_name: app_name, licence: licence }
         locals[:line_steps] = render('_line_steps.yml.erb').chomp if forge == 'github'
-        { ci_file(forge) => render("app_#{known_forge!(forge)}_ci.yml.erb", **locals) }
+        { path => render("app_#{forge}_ci.yml.erb", **locals) }
       end
 
       # An ATOM's thin caller of the line for its forge, licence gate blocking. Returns { path => content }.
-      def atom_ci(forge, gem_name, gem_host)
-        path = known_forge!(forge) == 'github' ? '.github/workflows/gempush.yml' : '.gitlab-ci.yml'
-        { path => render("atom_#{forge}_ci.yml.erb", **atom_ci_locals(gem_name, gem_host)) }
+      def atom_ci(gem_name:, forge:, gem_host:)
+        { atom_ci_file(forge) => render("atom_#{forge}_ci.yml.erb", **atom_ci_locals(gem_name, gem_host)) }
       end
 
       def atom_ci_locals(gem_name, gem_host)
         target = publish_target(gem_host)
-        rubygems = gem_host == 'rubygems.org'
+        rubygems = rubygems_host?(gem_host)
         {
           gem_name: gem_name, gem_host: gem_host, target: target,
           secret: rubygems ? 'RUBYGEMS_AUTH_TOKEN' : 'GEMS_REPO_CREDENTIALS',
@@ -106,22 +137,26 @@ module Thecore
         }
       end
 
-      def ci_file(forge)
-        forge == 'github' ? '.github/workflows/ci.yml' : '.gitlab-ci.yml'
+      def app_ci_file(forge)
+        CI_FILES.fetch(known_forge!(forge)).fetch(:app)
+      end
+
+      def atom_ci_file(forge)
+        CI_FILES.fetch(known_forge!(forge)).fetch(:atom)
       end
 
       def publish_target(gem_host)
-        gem_host == 'rubygems.org' ? 'rubygems' : "https://#{gem_host}/"
+        rubygems_host?(gem_host) ? 'rubygems' : "https://#{gem_host}/"
       end
 
       # The slim CLAUDE.md of a host app: what it is, its commands, its peculiarities. The working rules
       # live once in the Workspace (its CLAUDE.md and rule pages), never restated here.
-      def app_claude_md(app_name, forge, licence)
+      def app_claude_md(app_name:, forge:, licence:)
         render('app_claude.md.erb', app_name: app_name, forge: forge, licence: licence)
       end
 
       # The slim CLAUDE.md of an ATOM, from this gem (never fetched).
-      def atom_claude_md(gem_name, summary, forge, gem_host)
+      def atom_claude_md(gem_name:, summary:, forge:, gem_host:)
         render('atom_claude.md.erb', gem_name: gem_name, summary: summary, forge: forge, gem_host: gem_host)
       end
 
