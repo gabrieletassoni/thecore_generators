@@ -110,7 +110,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
             # Concerns on models, at boot and after every development code reload (thecore ADR 0020).
             # Keep it the last initializer: the ones declared after it would wait for it too.
-            initializer "main_app.model_concerns", after: "thecore_backend_commons.default_modules" do |app|
+            initializer 'main_app.model_concerns', after: 'thecore_backend_commons.default_modules' do |app|
               app.config.to_prepare do
                 Post.include MainAppConcernPost
               end
@@ -244,7 +244,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
 
     assert_file File.join(atom_a, "config/initializers/concern_post.rb"), /has_many :comments/
     assert_file File.join(atom_a, "lib/atom_a/engine.rb"),
-                /initializer "atom_a\.model_concerns".*\n.*to_prepare do\n +Post\.include AtomAConcernPost\n/
+                /initializer 'atom_a\.model_concerns'.*\n.*to_prepare do\n +Post\.include AtomAConcernPost\n/
     assert_no_file File.join(atom_b, "config/initializers/concern_post.rb")
     assert_no_file File.join(atom_b, AFTER_INITIALIZE)
     assert_match(/dependency\s+Cross-boundary reference: Post lives in atom_b, but the generated concern was written into atom_a/, output)
@@ -394,7 +394,7 @@ class Thecore::Generators::AssociationWiringTest < Rails::Generators::TestCase
     generate_migration("AddPostRefToComments", "post:references")
 
     assert_file "lib/acme/engine.rb" do |content|
-      assert_match(/    isolate_namespace Acme\n\n    # Concerns.*\n.*\n    initializer "host\.model_concerns", after:/, content)
+      assert_match(/    isolate_namespace Acme\n\n    # Concerns.*\n.*\n    initializer 'host\.model_concerns', after:/, content)
       assert_match(/^        Post\.include HostConcernPost$/, content)
       assert Prism.parse(content).success?
     end

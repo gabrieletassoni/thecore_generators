@@ -2,6 +2,8 @@ require "rails/generators/active_record/model/model_generator"
 require "generators/thecore/exit_on_failure"
 require "generators/thecore/atom_aware"
 require "generators/thecore/association_wiring"
+require "generators/thecore/lint_ready"
+require "generators/thecore/unresolved_fixture"
 
 module Thecore
   module Generators
@@ -48,6 +50,7 @@ module Thecore
 
       include Thecore::Generators::AtomAware
       include Thecore::Generators::AssociationWiring
+      include Thecore::Generators::UnresolvedFixture
 
       class_option :with_api_concern, type: :boolean, default: false,
         desc: "Scaffold a starter app/models/concerns/api/<model>.rb, included into the model " \
@@ -72,6 +75,18 @@ module Thecore
       def create_model_file
         super
         add_opted_in_concerns
+        lint_ready!(File.join("app/models", class_path, "#{file_name}.rb"),
+                    "The #{class_name} model (TODO: what it is and what it is for).")
+      end
+
+      # The namespace of `Admin::Widget`: Rails would ask to overwrite it at the second model in it.
+      def create_module_file
+        namespace = class_path.join("/")
+        path = "app/models/#{namespace}.rb"
+        return if class_path.empty? || File.exist?(File.join(destination_root, path))
+
+        super
+        lint_ready!(path, "Namespace of the #{namespace.camelize} models.")
       end
 
       def create_migration_file
@@ -79,27 +94,61 @@ module Thecore
         wire_inverse_associations_from_references
       end
 
+      # After the inherited `hook_for :test_framework`, which writes both files.
+      def adapt_test_files
+        lint_ready!(File.join("test/models", class_path, "#{file_name}_test.rb"), nil)
+        comment_out_unresolved_fixture(File.join("test/fixtures", class_path, "#{fixture_file_name}.yml"))
+      end
+
       private
+
+      # Rewrites a file Rails' templates have just written so that it passes the line's cops (GEN-084).
+      def lint_ready!(path, comment)
+        full_path = File.join(destination_root, path)
+        return unless behavior == :invoke && File.exist?(full_path)
+
+        content = File.read(full_path)
+        create_file(path, lint_ready(content, comment), force: true, verbose: false) unless LintReady.done?(content)
+      end
+
+      def lint_ready(content, comment)
+        LintReady.format(content, comment: comment, compact: namespace_class?)
+      end
+
+      # Whether a parent of a namespaced model is a class (`class Depot`, then `Depot::Gate`): reopening it
+      # as a module would raise a TypeError.
+      def namespace_class?
+        parents = class_path.each_index.map { |index| class_path[0..index].join("/") }
+        [destination_root, host_app_root].product(parents).any? do |root, parent|
+          path = File.join(root, "app/models/#{parent}.rb")
+          File.exist?(path) && LintReady.class_file?(File.read(path))
+        end
+      end
 
       # Faithful Ruby port of addModel.js's api_concern.rb/rails_admin_concern.rb
       # templates and its `include Api::X` / `include RailsAdmin::X` model-file
-      # rewrite — down to the exact generated content — kept available behind
+      # rewrite, in the form the line's cops want (LintReady), kept available behind
       # `--with-api-concern`/`--with-admin-concern` for the explicit
       # customization-at-generation-time case (thecore_generators#4).
       def add_opted_in_concerns
         include_lines = +""
 
         if options[:with_api_concern]
-          template "api_concern.rb", File.join("app/models/concerns/api", class_path, "#{file_name}.rb")
+          concern_file("api", "What the API shows of #{class_name}, and how.")
           include_lines << "  include Api::#{class_name}\n"
         end
 
         if options[:with_admin_concern]
-          template "rails_admin_concern.rb", File.join("app/models/concerns/rails_admin", class_path, "#{file_name}.rb")
+          concern_file("rails_admin", "How RailsAdmin shows #{class_name}.")
           include_lines << "  include RailsAdmin::#{class_name}\n"
         end
 
         include_opted_in_concerns_in_model(include_lines) unless include_lines.empty?
+      end
+
+      def concern_file(kind, comment)
+        path = File.join("app/models/concerns", kind, class_path, "#{file_name}.rb")
+        template("#{kind}_concern.rb", path) { |content| lint_ready(content, comment) }
       end
 
       def include_opted_in_concerns_in_model(include_lines)

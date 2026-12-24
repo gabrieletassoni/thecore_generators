@@ -3,6 +3,7 @@ require "rails/version"
 require "generators/thecore/exit_on_failure"
 require "generators/thecore/tty_detection"
 require "generators/thecore/repo_files"
+require "generators/thecore/host_bundle"
 require "generators/thecore/line_rubocop"
 require "shellwords"
 require "yaml"
@@ -611,7 +612,7 @@ module Thecore
 
         @host_lockfile_specs =
           if File.exist?(host_lockfile_path)
-            Bundler::LockfileParser.new(File.read(host_lockfile_path)).specs.to_h { |spec| [spec.name, spec] }
+            HostBundle.specs(host_lockfile_path).to_h { |spec| [spec.name, spec] }
           end
       end
 

@@ -125,7 +125,7 @@ class AppTemplateTest < ActiveSupport::TestCase
   # own Gemfile). Nothing runs with
   # DATABASE_URL, which in the devcontainer names the host app's development database.
   if ENV["THECORE_REAL_INSTALL"] == "1"
-    test "GEN-070, GEN-080, GEN-081 with installers the app migrates, passes its tests and eager-loads" do
+    test "GEN-066, GEN-070, GEN-080, GEN-081, GEN-084, GEN-085 with installers the app migrates, passes its tests and eager-loads" do
       Dir.mktmpdir do |dir|
         app_path = File.join(dir, "thecore_s3_app")
         env = {
@@ -222,10 +222,26 @@ class AppTemplateTest < ActiveSupport::TestCase
         File.read(File.join(app_path, "config/#{kind}_actions/ping_#{kind}.rb")),
         "the app bundles another thecore_generators: build and install this checkout's gem first"
     end
+    assert_generated_model_passes(run, app_path, test_env, generate_env)
     FileUtils.cp(File.expand_path("../support/generated_actions_app.rb", __dir__),
       File.join(app_path, "test/integration/generated_actions_test.rb"))
     output = run.call("bin/rails", "test", "test/integration/generated_actions_test.rb", chdir: app_path, extra: test_env)
     assert_match(/2 runs, \d+ assertions, 0 failures, 0 errors, 0 skips/, output)
+  end
+
+  # GEN-085: a model that references one of a gem's (User, thecore_auth_commons) leaves the app's suite
+  # green. GEN-084: what the generators wrote needs no edit to pass the line's cops. GEN-066: the diagram
+  # rails-erd writes at every db:migrate in development is ignored.
+  def assert_generated_model_passes(run, app_path, test_env, generate_env)
+    run.call("bin/rails", "generate", "model", "Stop", "name:string", "user:references", "--non-interactive",
+      chdir: app_path, extra: generate_env)
+    run.call("bin/rails", "db:migrate", chdir: app_path, extra: generate_env)
+    diagrams = Dir.children(app_path).grep(/\Aerd\./)
+    assert_not_empty diagrams, "expected db:migrate to write rails-erd's diagram"
+    assert_includes File.readlines(File.join(app_path, ".gitignore"), chomp: true), "/erd.*"
+    output = run.call("bin/rails", "test", chdir: app_path, extra: test_env)
+    assert_match(/[1-9]\d* runs, \d+ assertions, 0 failures, 0 errors/, output)
+    run.call("bundle", "exec", "rubocop", chdir: app_path)
   end
 
   def s3_database_url(app_path)
@@ -547,7 +563,7 @@ class AppTemplateTest < ActiveSupport::TestCase
 
     # Rails' own ignore list (also with --skip-git, as the Workspace runs it), then every Thecore repo's.
     entries = read.call(".gitignore").lines.map(&:strip)
-    ["/log/*", "/tmp/*", "/config/master.key", "/.env*", "/Gemfile.workspace", "/Gemfile.workspace.lock",
+    ["/log/*", "/tmp/*", "/config/master.key", "/.env*", "/Gemfile.workspace", "/Gemfile.workspace.lock", "/erd.*",
      ".rubocop-https*", "/.atom-ci/", "Gemfile.atom-ci*", "/coverage/", "/sbom/", "/licences/", "/security-reports/"].each do |entry|
       assert_includes entries, entry
     end

@@ -4,11 +4,40 @@ require 'test_helper'
 require 'generators/thecore/host_bundle'
 require 'tmpdir'
 require 'fileutils'
+require 'open3'
 
 # Which of the Workspace's ATOMs a host app uses, from its lock.
 module Thecore
   module Generators
     class HostBundleTest < ActiveSupport::TestCase
+      PATH_AND_GIT_LOCK = <<~LOCK
+        GIT
+          remote: https://github.com/example/tools.git
+          revision: 0123456789012345678901234567890123456789
+          specs:
+            tools (1.2.0)
+
+        PATH
+          remote: ../../atoms/my-atom
+          glob: *.gemspec
+          specs:
+            my_atom (3.1.0)
+              rake
+
+        GEM
+          remote: https://rubygems.org/
+          specs:
+            rake (13.0.0)
+
+        PLATFORMS
+          ruby
+
+        DEPENDENCIES
+          my_atom!
+          rake
+          tools!
+      LOCK
+
       setup do
         @tmp = Dir.mktmpdir
         @host = File.join(@tmp, 'apps', 'host_app')
@@ -32,6 +61,21 @@ module Thecore
         write_lock('Gemfile.lock', "GEM\n  remote: https://rubygems.org/\n  specs:\n    my_atom (1.0.0)\n      rake\n")
         assert_equal [@atom], HostBundle.atom_dirs(@host)
         assert_equal({ 'my_atom' => ['rake'] }, HostBundle.gems(@host))
+      end
+
+      # thecore-atom runs in the Workspace's atoms/, outside every bundle, where Bundler can't place a path gem.
+      test 'GEN-039 a lock with path and git gems is read from outside any bundle' do
+        write_lock('Gemfile.lock', PATH_AND_GIT_LOCK)
+        script = 'require "generators/thecore/host_bundle"; ' \
+                 'print Thecore::Generators::HostBundle.specs(ARGV.first).map(&:to_s)'
+        out, status = Bundler.with_unbundled_env do
+          Open3.capture2e(Gem.ruby, '-rthor', '-I', File.expand_path('../../../lib', __dir__), '-e', script,
+                          File.join(@host, 'Gemfile.lock'), chdir: @tmp)
+        end
+
+        assert status.success?, out
+        assert_equal '["my_atom (3.1.0)", "rake (13.0.0)", "tools (1.2.0)"]', out
+        assert_equal ['rake'], HostBundle.gems(@host).fetch('my_atom')
       end
 
       test 'GEN-055 while an ATOM is linked, the lock of thecore-workspace link counts' do

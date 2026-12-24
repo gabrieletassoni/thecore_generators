@@ -83,7 +83,8 @@ template a pipe for stdin also when a person answers.
     `MIT-LICENSE` when the licence is MIT;
   - `.gitignore`: Rails' own (also with `--skip-git`), `/config/master.key` always, then
     `RepoFiles.gitignore_block`: `/Gemfile.workspace` and `/Gemfile.workspace.lock` (the alternative
-    Gemfile pair `thecore-workspace link` writes) and the line's local files.
+    Gemfile pair `thecore-workspace link` writes) and the line's local files, then `/erd.*`, the diagram the
+    rake task `erd:install` adds writes at every `db:migrate` in development.
   Rails' own CI (`.github/workflows/ci.yml`, `.github/dependabot.yml`, `bin/ci`, `config/ci.rb`) is
   removed: one CI, the line's.
 - **After the bundle**: the installer chain when chosen (GEN-070: `bundle install`, `devise:install

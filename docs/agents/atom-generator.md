@@ -53,7 +53,8 @@ its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
   the prompt `DEPENDENCIES_PROMPT` ("Thecore ATOMs this ATOM depends on (comma separated, empty for
   none):"), asked again after an error until every name resolves. `resolve_dependencies` reads a
   host app's `Gemfile.lock` (`--lockfile`, relative to the current directory, default
-  `Gemfile.lock`; in a Workspace e.g. `../apps/<app>/Gemfile.lock`, `Bundler::LockfileParser`): a name it
+  `Gemfile.lock`; in a Workspace e.g. `../apps/<app>/Gemfile.lock`), parsed by `HostBundle.specs`, which also
+  takes a lock with a PATH block outside a bundle (`Bundler::LockfileParser` alone raises there): a name it
   doesn't resolve, or a missing lockfile when names were given, is a `Thor::Error`
   non-interactively and a red `say_status` interactively. Each name becomes `~> X.Y` of the
   resolved version. It returns `{ name => requirement }` (also kept in `@dependencies`). Any
