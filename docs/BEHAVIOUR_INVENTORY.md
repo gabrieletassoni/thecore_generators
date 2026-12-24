@@ -321,12 +321,13 @@ scratch app, and on a minimal generated ATOM.
 | GEN-033 | data integrity | confirmed | `test/generators/thecore/action_locale_entries_test.rb` |
 | GEN-034 | security | confirmed | `test/generators/thecore/action_targets_test.rb` |
 | GEN-035 | host contract | confirmed | `test/generators/thecore/action_targets_test.rb` |
+| GEN-081 | host contract | confirmed | `test/generators/thecore/action_visibility_test.rb`, `test/templates/app_template_test.rb` |
 
 **GEN-024 Root action in the host app.** Given a host app with no `after_initialize.rb`,
 `assets.rb` or locale file other than `multi.yml`/`empty.yml`, when
 `thecore:root_action hello_world`, then it creates `config/root_actions/hello_world.rb`
 (`RailsAdmin::Config::Actions.add_action "hello_world", :base, :root do`, `show_in_sidebar true`,
-`show_in_navigation false`, `breadcrumb_parent [nil]`, `visible? authorized?`, `member false`,
+`show_in_navigation false`, `breadcrumb_parent [nil]`, no visibility option (GEN-081), `member false`,
 `collection false`, `link_icon 'fas fa-file'`, `http_methods [:get]`, a JSON branch that
 broadcasts `{ topic: :hello_world, status: 200, message: "Hello World!" }` on `"messages"` and
 renders `{message: "Hello World!"}`), `app/views/rails_admin/main/hello_world.html.erb`,
@@ -422,6 +423,15 @@ writes nothing and exits 1. A direct dependency, or one through another gem in t
 (`thecore_example_overrides` → `thecore_ui_rails_admin`), is accepted; the host app is not checked.
 Fixed in 3.21.0 (#40): before it, the action was written and the ATOM's next boot failed with
 `undefined method 'assets' …` (then `uninitialized constant RailsAdmin::Config`).
+
+**GEN-081 A generated action boots, and is shown only to who may run it.** Given the three actions
+generated in a new app, one after the other, then the app and every `rails` command boot; an admin sees
+their links (dashboard, a model's list, a record) and opens them; a user allowed the same pages but not
+the actions sees no link, and opening one redirects. The action file sets no visibility, which leaves
+RailsAdmin's default (`authorized?`); its commented example, uncommented, is a `visible do` block starting
+with `authorized? &&`: rails_admin's `visible?` takes neither a value nor a block. Fixed in 3.24.0 (#57):
+before it, the file had `visible? authorized?`, evaluated at boot with no request, and with rails_admin
+3.3.2 the boot failed with `undefined method '[]' for nil` (existing files are not touched).
 
 ## ATOM generator
 
