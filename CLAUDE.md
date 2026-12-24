@@ -82,7 +82,7 @@ Europe/Rome, `schedule:`) and at release, the line runs:
 - **licences**: the licence gate on the SBOM, **blocking** (`licence-gate: blocking`).
 
 When the ATOM CI line's versions or jobs change, move `RepoFiles`' constants and templates and `repo_files/line_rubocop.yml` with it
-(`docs/agents/app-template.md`). Release: bump `lib/thecore_generators/version.rb` (currently `3.24.0`) and `CHANGELOG.md`, and push
+(`docs/agents/app-template.md`). Release: bump `lib/thecore_generators/version.rb` (currently `3.24.1`) and `CHANGELOG.md`, and push
 to `release/3`. The line's publish job runs only on `release/3`, only when every job above is green
 and only for a version with no tag yet: it verifies the SBOM, pushes the gem to RubyGems.org
 (skipping a version already there), tags it and creates the GitHub release with the SBOM, its

@@ -95,6 +95,18 @@ module Thecore
         assert_raises(ArgumentError) { RepoFiles.atom_ci_file(nil) }
       end
 
+      # The line's publish job asks for id-token: write (trusted publishing, thecore_devcontainer#101):
+      # GitHub refuses the whole run of a caller that grants less, whatever the publish target.
+      test 'GEN-046 the GitHub caller grants the line id-token: write, for RubyGems and a private server' do
+        %w[rubygems.org gems.example.com].each do |gem_host|
+          files = RepoFiles.atom_ci(gem_name: 'my_atom', forge: 'github', gem_host: gem_host)
+          workflow = YAML.safe_load(files.fetch('.github/workflows/gempush.yml'))
+
+          assert_equal({ 'contents' => 'write', 'id-token' => 'write' }, workflow['permissions'], gem_host)
+          assert_nil workflow['jobs']['atom-ci']['permissions'], 'expected the job to keep the workflow permissions'
+        end
+      end
+
       test 'GEN-078 the gem ships every file RepoFiles writes' do
         spec = Gem::Specification.load(File.expand_path('../../../thecore_generators.gemspec', __dir__))
         Dir.children(RepoFiles::TEMPLATES).each do |name|

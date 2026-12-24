@@ -1,3 +1,12 @@
+## 3.24.1
+
+- **`thecore:atom --forge=github`** writes `id-token: write` next to `contents: write` in
+  `.github/workflows/gempush.yml`, for RubyGems and a private gem server alike (GEN-046,
+  thecore_devcontainer#105): the ATOM CI line's publish job will ask for it to publish through
+  trusted publishing, and GitHub refuses the whole run of a caller that grants less. Nothing else
+  changes yet: the caller still passes the key.
+- This gem's own caller grants it too.
+
 ## 3.24.0
 
 Content-only generators for the Thecore Workspace layout (#57, thecore_devcontainer#76): the App

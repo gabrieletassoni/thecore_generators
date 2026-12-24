@@ -165,7 +165,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
       "with" => { "publish-target" => "rubygems", "licence-gate" => "blocking" },
       "secrets" => { "RUBYGEMS_AUTH_TOKEN" => "${{ secrets.RUBYGEMS_AUTH_TOKEN }}" },
     } }, gempush["jobs"])
-    assert_equal({ "contents" => "write" }, gempush["permissions"])
+    assert_equal({ "contents" => "write", "id-token" => "write" }, gempush["permissions"])
     # The coverage floor the line's test job enforces (thecore#55): what the ATOM measures, rounded down.
     assert_file "#{atom}/.coverage-floor.yml" do |content|
       assert_equal({ "line" => 71, "branch" => 100 }, YAML.safe_load(content))
