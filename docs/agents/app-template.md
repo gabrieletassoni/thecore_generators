@@ -113,4 +113,5 @@ gets the same file, so an ATOM's databases are named after the ATOM.
 fails and is logged; the log must be empty): both forges, the offline autocorrect, every required and forbidden file, the Gemfile pins and floors, the switches'
 aborts, the interactive forge and licence questions, the asset pipeline warning. `app_template_settings_test.rb`
 covers the switches. The opt-in S3 (`THECORE_REAL_INSTALL=1`) bundles for real, runs the installer
-chain, migrates, runs the app's tests and boots production on Solid Queue and Solid Cable.
+chain, migrates, runs the app's tests, generates the three actions and requests them as an admin and as a plain
+user (GEN-081), and boots production on Solid Queue and Solid Cable.

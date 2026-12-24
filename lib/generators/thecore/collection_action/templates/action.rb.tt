@@ -3,8 +3,11 @@ RailsAdmin::Config::Actions.add_action "<%= file_name %>", :base, :collection do
     # overridden here (unlike a root action) - RailsAdmin's own :collection
     # defaults already do the right thing: sidebar-visible, not top-nav, and
     # breadcrumbing back to the model's index page.
-    # This ensures the action only shows up for authorized users
-    visible? authorized?
+    # Shown only to the users authorized for it: RailsAdmin's default. To narrow it further, use a
+    # block, which RailsAdmin runs at every request:
+    # visible do
+    #   authorized? && bindings[:controller].current_user.admin?
+    # end
     # Have a look at https://fontawesome.com/v5/search for available icons
     link_icon 'fas fa-file'
     # The controller which will be used to compute the action and the REST verbs it will respond to
