@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write # the release moment tags and creates the GitHub release
+  id-token: write # the release moment proves its identity to the gem server (trusted publishing)
 
 jobs:
   atom-ci:

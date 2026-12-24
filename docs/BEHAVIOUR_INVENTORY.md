@@ -1,6 +1,6 @@
 # Behaviour inventory: thecore_generators
 
-- **ATOM**: thecore_generators, release line 3 (3.24.0)
+- **ATOM**: thecore_generators, release line 3 (3.24.1)
 - **Last full audit**: 2026-12-13 (every seam confirmed by the maintainer)
 - **Seams**: [Model and migration hook](#model-and-migration-hook) · [Association wiring](#association-wiring) · [Action generators](#action-generators) · [ATOM generator](#atom-generator) · [check_practices](#check_practices) · [App template](#app-template)
 
@@ -615,7 +615,7 @@ dropped from `spec.files`. With the default `rubygems.org` (or `RubyGems.org`): 
 
 **GEN-046 The CI caller of the ATOM CI line, for the chosen forge.** Given `--forge=github`, then
 only `.github/workflows/gempush.yml` (`name: ATOM CI`): it triggers on `push`, `pull_request` to
-`release/3`, `schedule` `0 4 * * *` and `workflow_dispatch`, has `permissions: contents: write` and one
+`release/3`, `schedule` `0 4 * * *` and `workflow_dispatch`, has `permissions: contents: write` and `id-token: write` (since 3.24.1, thecore_devcontainer#105) and one
 job `uses: gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` with
 `publish-target: rubygems`, `licence-gate: blocking` and `RUBYGEMS_AUTH_TOKEN: ${{ secrets.RUBYGEMS_AUTH_TOKEN }}`,
 or `publish-target: https://gems.example.com/` and `RUBYGEMS_AUTH_TOKEN: ${{ secrets.GEMS_REPO_CREDENTIALS }}`.

@@ -92,7 +92,8 @@ its CI is the shared ATOM CI line `atom-ci/v3` (ADR 0011) from the first commit.
 - **CI** (`create_ci_files`, `RepoFiles.atom_ci`): only the thin caller of the line for the
   `--forge`. GitHub, `.github/workflows/gempush.yml` ("ATOM CI"): `push`, `pull_request` to
   `release/3`, `schedule` `0 4 * * *` (the nightly, 05:00 Europe/Rome in winter) and
-  `workflow_dispatch`, `contents: write`, one job `uses:
+  `workflow_dispatch`, `contents: write` and `id-token: write` (the line's publish job asks for it:
+  GitHub refuses a run whose caller grants less), one job `uses:
   gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3` with `publish-target:
   rubygems`, `licence-gate: blocking` and `RUBYGEMS_AUTH_TOKEN`, or with a `--gem-host`
   `publish-target: https://HOST/` and `RUBYGEMS_AUTH_TOKEN: ${{ secrets.GEMS_REPO_CREDENTIALS }}`
