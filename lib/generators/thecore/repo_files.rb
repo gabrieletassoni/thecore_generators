@@ -135,12 +135,12 @@ module Thecore
         { atom_ci_file(forge) => render("atom_#{forge}_ci.yml.erb", **atom_ci_locals(gem_name, gem_host)) }
       end
 
+      # RubyGems: no secret, the line publishes through trusted publishing; a private gem server: its key.
       def atom_ci_locals(gem_name, gem_host)
         target = publish_target(gem_host)
         rubygems = rubygems_host?(gem_host)
         {
-          gem_name: gem_name, gem_host: gem_host, target: target,
-          secret: rubygems ? 'RUBYGEMS_AUTH_TOKEN' : 'GEMS_REPO_CREDENTIALS',
+          gem_name: gem_name, gem_host: gem_host, target: target, rubygems: rubygems,
           needs_secret: rubygems ? '' : " Needs the GEMS_REPO_CREDENTIALS repository secret: the API key of #{target}."
         }
       end

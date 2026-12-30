@@ -1,3 +1,13 @@
+## 3.25.0
+
+- **`thecore:atom --forge=github`** for a RubyGems ATOM writes no secret in
+  `.github/workflows/gempush.yml`: the ATOM CI line publishes through RubyGems trusted publishing.
+  The `next_steps` status says what to register before the first release, with the exact values: a
+  GitHub Actions pending trusted publisher (gem name, repository owner and name, workflow repository
+  `gabrieletassoni/thecore`, workflow file `atom-ci.yml`, no environment) and the account's ID as the
+  caller's `rubygems-owner` (GEN-086, thecore_devcontainer#108). A private `--gem-host` keeps its key.
+- This gem's own caller passes no key: released through trusted publishing.
+
 ## 3.24.1
 
 - **`thecore:atom --forge=github`** writes `id-token: write` next to `contents: write` in

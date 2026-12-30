@@ -3,6 +3,7 @@ require "rails/version"
 require "generators/thecore/exit_on_failure"
 require "generators/thecore/tty_detection"
 require "generators/thecore/repo_files"
+require "generators/thecore/trusted_publisher"
 require "generators/thecore/host_bundle"
 require "generators/thecore/line_rubocop"
 require "generators/thecore/model_concerns_initializer"
@@ -579,7 +580,7 @@ module Thecore
         say_status :next_steps, <<~MSG.strip, :yellow
           #{file_name} is in #{File.join(destination_root, atom_root)}, content only: no git repository, no remote, no app uses it yet.
           Its own tests, as the ATOM CI line runs them: cd #{atom_root} && bundle install && #{RepoFiles::ATOM_CREATE_TEST_DATABASE} && #{RepoFiles::ATOM_RUN_TESTS}
-          Its CI is #{RepoFiles.atom_ci_file(@forge)} on the ATOM CI line #{RepoFiles::ATOM_CI_LINE}; an app uses it as gem "#{file_name}", "~> <major.minor>"#{published_gem_location}.
+          Its CI is #{RepoFiles.atom_ci_file(@forge)} on the ATOM CI line #{RepoFiles::ATOM_CI_LINE}; an app uses it as gem "#{file_name}", "~> <major.minor>"#{published_gem_location}.#{trusted_publishing_steps}
         MSG
       end
 
@@ -711,6 +712,13 @@ module Thecore
 
       def rubygems_host?
         RepoFiles.rubygems_host?(gem_host)
+      end
+
+      # A RubyGems ATOM on GitHub publishes through trusted publishing: what to register first (GEN-086).
+      def trusted_publishing_steps
+        return "" unless rubygems_host? && @forge == "github"
+
+        "\n#{TrustedPublisher.pending(gem_name: file_name, url: @url)}"
       end
 
       # The ATOM's folder, relative to the destination root.

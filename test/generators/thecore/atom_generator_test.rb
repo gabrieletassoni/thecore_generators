@@ -163,8 +163,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_equal({ "atom-ci" => {
       "uses" => "gabrieletassoni/thecore/.github/workflows/atom-ci.yml@atom-ci/v3",
       "with" => { "publish-target" => "rubygems", "licence-gate" => "blocking" },
-      "secrets" => { "RUBYGEMS_AUTH_TOKEN" => "${{ secrets.RUBYGEMS_AUTH_TOKEN }}" },
-    } }, gempush["jobs"])
+    } }, gempush["jobs"], "expected no secret: RubyGems trusted publishing")
     assert_equal({ "contents" => "write", "id-token" => "write" }, gempush["permissions"])
     # The coverage floor the line's test job enforces (thecore#55): what the ATOM measures, rounded down.
     assert_file "#{atom}/.coverage-floor.yml" do |content|
@@ -181,7 +180,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_file "#{atom}/.rubocop.yml" do |content|
       config = YAML.safe_load(content)
       assert_equal ["#{LINE}/ci/rubocop.yml"], config["inherit_from"]
-      # The line publishes with an API key, which an MFA-required gem refuses.
+      # A private gem server is pushed with its API key, which an MFA-required gem refuses.
       assert_equal({ "inherit_from" => ["#{LINE}/ci/rubocop.yml"], "Gemspec/RequireMFA" => { "Enabled" => false } }, config)
     end
     assert_file "#{atom}/.rubocop", "--ignore-parent-exclusion\n"
@@ -254,6 +253,11 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
       TEST_COMMANDS.each { |command| assert_match(/^#{Regexp.escape(command)}(\s+#|$)/, content) }
     end
     assert_includes output, 'an app uses it as gem "tcp_debugger", "~> <major.minor>".'
+    # GEN-086: what to register on RubyGems before the first release, with the exact values.
+    assert_includes output.gsub(/\s+/, " "),
+      Thecore::Generators::TrustedPublisher.pending(gem_name: "tcp_debugger", url: "https://github.com/example/tcp_debugger")
+    assert_includes output.gsub(/\s+/, " "), "gem name tcp_debugger, repository owner example, repository name tcp_debugger, " \
+                                             "workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment"
 
     assert_generated_atom_passes_line_test(atom)
     # Without a lockfile the ATOM resolves the newest Rails its gemspec allows: 8.1, never 8.2.
@@ -319,6 +323,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     end
     assert_file "#{atom}/CLAUDE.md", /^`\.gitlab-ci\.yml` is a thin caller .*publishes the gem to gems\.example\.com only/m
     assert_includes output, 'source "https://gems.example.com/" do'
+    refute_match(/trusted publisher/, output, "GEN-086: a private gem server keeps its key")
     assert_equal ["tcp_debugger"], Dir.children(destination_root)
 
     assert_generated_atom_passes_line_test(atom)

@@ -7,7 +7,7 @@ Rails-native generators for Thecore 3 apps and ATOMs. It hooks Rails' own `rails
 ```
 lib/thecore_generators/       railtie.rb (ORM registration + rake tasks), check_practices.rb, reloadable_extensions.rb (also run alone by the ATOM CI line), version.rb
 lib/generators/thecore/       workspace_context.rb, host_bundle.rb, atom_aware.rb, exit_on_failure.rb, association_wiring.rb, concern_module.rb, model_concerns_initializer.rb, companion_files.rb, locale_files.rb,
-                              action_companion.rb, lint_ready.rb, unresolved_fixture.rb, tty_detection.rb, repo_files.rb + repo_files/ (the files a new repo gets), line_rubocop.rb,
+                              action_companion.rb, lint_ready.rb, unresolved_fixture.rb, tty_detection.rb, repo_files.rb + repo_files/ (the files a new repo gets), trusted_publisher.rb, line_rubocop.rb,
                               app_template_settings.rb,
                               model/, migration/, root_action/, member_action/, collection_action/, atom/
 lib/templates/app_template.rb the `rails new -m` App template
@@ -82,9 +82,9 @@ Europe/Rome, `schedule:`) and at release, the line runs:
 - **licences**: the licence gate on the SBOM, **blocking** (`licence-gate: blocking`).
 
 When the ATOM CI line's versions or jobs change, move `RepoFiles`' constants and templates and `repo_files/line_rubocop.yml` with it
-(`docs/agents/app-template.md`). Release: bump `lib/thecore_generators/version.rb` (currently `3.24.1`) and `CHANGELOG.md`, and push
+(`docs/agents/app-template.md`). Release: bump `lib/thecore_generators/version.rb` (currently `3.25.0`) and `CHANGELOG.md`, and push
 to `release/3`. The line's publish job runs only on `release/3`, only when every job above is green
-and only for a version with no tag yet: it verifies the SBOM, pushes the gem to RubyGems.org
+and only for a version with no tag yet: it verifies the SBOM, pushes the gem to RubyGems.org through trusted publishing (no stored key)
 (skipping a version already there), tags it and creates the GitHub release with the SBOM, its
 `.sha256` and the JUnit report attached. Then, in each host app, `bundle update thecore_generators
 --conservative` and commit `Gemfile.lock` together with the moved submodule pointer.

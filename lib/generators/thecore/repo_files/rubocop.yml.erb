@@ -4,8 +4,8 @@ inherit_from:
   - <%= base %>
 <% if kind == :atom -%>
 
-# The line publishes with an API key (RUBYGEMS_AUTH_TOKEN or the gem server's key), which a gem
-# requiring MFA would refuse without a one-time password.
+# Off for every ATOM: a private gem server is pushed with its API key, which a gem requiring MFA
+# would refuse without a one-time password (RubyGems' trusted publishing would accept it).
 Gemspec/RequireMFA:
   Enabled: false
 <% else -%>
