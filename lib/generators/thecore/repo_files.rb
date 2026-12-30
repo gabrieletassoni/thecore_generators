@@ -18,6 +18,9 @@ module Thecore
       # as the release moment.
       ATOM_CI_LINE = 'atom-ci/v3'
       LINE_REPO = 'gabrieletassoni/thecore'
+      # The line's GitHub workflow, the one RubyGems trusts, and where a new gem's publisher is registered.
+      LINE_WORKFLOW = 'atom-ci.yml'
+      PENDING_PUBLISHERS_PAGE = 'https://rubygems.org/profile/oidc/pending_trusted_publishers'
       ATOM_CI_RAW = "https://raw.githubusercontent.com/#{LINE_REPO}/#{ATOM_CI_LINE}".freeze
       RELEASE_BRANCH = 'release/3'
       # rubocop and rubocop-rails at the versions of the line's ci/versions.yml (its lint job): a host

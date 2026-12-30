@@ -109,7 +109,7 @@ module Thecore
 
       # RubyGems: trusted publishing, no stored key (thecore_devcontainer#108). A private gem server
       # keeps its own key.
-      test 'GEN-046 the GitHub caller passes no secret for RubyGems, the server key for a private server' do
+      test 'GEN-046, GEN-086 the GitHub caller passes no secret for RubyGems, the server key for a private server' do
         rubygems = YAML.safe_load(RepoFiles.atom_ci(gem_name: 'my_atom', forge: 'github', gem_host: 'rubygems.org')
                                            .fetch('.github/workflows/gempush.yml'))
         assert_not rubygems['jobs']['atom-ci'].key?('secrets'), 'expected no secret for RubyGems'
