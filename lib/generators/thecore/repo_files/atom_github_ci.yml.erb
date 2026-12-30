@@ -19,15 +19,15 @@ permissions:
 
 jobs:
   atom-ci:
-    uses: <%= LINE_REPO %>/.github/workflows/atom-ci.yml@<%= ATOM_CI_LINE %>
+    uses: <%= LINE_REPO %>/.github/workflows/<%= LINE_WORKFLOW %>@<%= ATOM_CI_LINE %>
     with:
       publish-target: <%= target %>
       licence-gate: blocking
 <% if rubygems -%>
     # No secrets: the line publishes through RubyGems trusted publishing. Before the first release,
     # register a pending trusted publisher for <%= gem_name %> (workflow repository <%= LINE_REPO %>, workflow
-    # file atom-ci.yml, no environment) and add rubygems-owner: "<ID>" under with:, the ID of your account
-    # on its page, https://rubygems.org/profile/oidc/pending_trusted_publishers.
+    # file <%= LINE_WORKFLOW %>, no environment) and add rubygems-owner: "<ID>" under with:, the ID of your account
+    # on its page, <%= PENDING_PUBLISHERS_PAGE %>.
 <% else -%>
     secrets:
       RUBYGEMS_AUTH_TOKEN: ${{ secrets.GEMS_REPO_CREDENTIALS }}

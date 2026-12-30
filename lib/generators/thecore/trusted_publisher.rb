@@ -9,7 +9,6 @@ module Thecore
     # the gem's first release its author registers a pending trusted publisher and names the account
     # that will own the gem as the caller's rubygems-owner (RubyGems creates a new gem only for one).
     module TrustedPublisher
-      PENDING_PAGE = 'https://rubygems.org/profile/oidc/pending_trusted_publishers'
       GITHUB_REPO = %r{\Ahttps?://(?:www\.)?github\.com/([^/]+)/([^/]+?)(?:\.git)?/?\z}i
 
       module_function
@@ -18,9 +17,10 @@ module Thecore
       # a GitHub repository's.
       def pending(gem_name:, url:)
         'Its gem is published on RubyGems through trusted publishing: no API key is stored anywhere. ' \
-          "Before its first release, register a GitHub Actions pending trusted publisher on #{PENDING_PAGE}: " \
+          'Before its first release, register a GitHub Actions pending trusted publisher on ' \
+          "#{RepoFiles::PENDING_PUBLISHERS_PAGE}: " \
           "gem name #{gem_name}, #{repository(url)}, workflow repository #{RepoFiles::LINE_REPO}, " \
-          'workflow file atom-ci.yml, no environment. ' \
+          "workflow file #{RepoFiles::LINE_WORKFLOW}, no environment. " \
           'Then put the ID that page shows for your account as `rubygems-owner: "<ID>"` under `with:` ' \
           "in #{RepoFiles.atom_ci_file('github')}: RubyGems creates a new gem only for a named owner."
       end

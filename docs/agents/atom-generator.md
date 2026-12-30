@@ -3,7 +3,7 @@
 `thecore:atom` (`Thecore::Generators::AtomGenerator`, `lib/generators/thecore/atom/atom_generator.rb`,
 thecore_generators#20/#30/#57, ADR 0006 partially superseded by ADR 0012 in thecore) and its
 `thecore-atom` executable. `CLAUDE.md` points here; keep this file accurate whenever the behaviour it
-describes changes. Behaviour inventory: GEN-036..GEN-053, GEN-075, GEN-076.
+describes changes. Behaviour inventory: GEN-036..GEN-053, GEN-075, GEN-076, GEN-086.
 
 ## Content only, outside any app (#57)
 

@@ -99,7 +99,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
 
   # ADR 0012: with no --with the ATOM depends on Rails alone, is on the ATOM CI line from its first
   # commit, and its own suite passes the way the line's test job runs it.
-  test "GEN-041, GEN-042, GEN-043, GEN-044, GEN-045, GEN-046, GEN-047, GEN-049, GEN-050, GEN-051, GEN-052, GEN-080 with no --with, generates a minimal ATOM on the ATOM CI line whose suite passes" do
+  test "GEN-041, GEN-042, GEN-043, GEN-044, GEN-045, GEN-046, GEN-047, GEN-049, GEN-050, GEN-051, GEN-052, GEN-080, GEN-086 with no --with, generates a minimal ATOM on the ATOM CI line whose suite passes" do
     output = run_generator ["tcp_debugger"] + NON_INTERACTIVE_ARGS
 
     atom = "tcp_debugger"
@@ -255,9 +255,11 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_includes output, 'an app uses it as gem "tcp_debugger", "~> <major.minor>".'
     # GEN-086: what to register on RubyGems before the first release, with the exact values.
     assert_includes output.gsub(/\s+/, " "),
-      Thecore::Generators::TrustedPublisher.pending(gem_name: "tcp_debugger", url: "https://github.com/example/tcp_debugger")
-    assert_includes output.gsub(/\s+/, " "), "gem name tcp_debugger, repository owner example, repository name tcp_debugger, " \
-                                             "workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment"
+      "register a GitHub Actions pending trusted publisher on https://rubygems.org/profile/oidc/pending_trusted_publishers: " \
+      "gem name tcp_debugger, repository owner example, repository name tcp_debugger, " \
+      "workflow repository gabrieletassoni/thecore, workflow file atom-ci.yml, no environment. " \
+      "Then put the ID that page shows for your account as `rubygems-owner: \"<ID>\"` under `with:` " \
+      "in .github/workflows/gempush.yml: RubyGems creates a new gem only for a named owner."
 
     assert_generated_atom_passes_line_test(atom)
     # Without a lockfile the ATOM resolves the newest Rails its gemspec allows: 8.1, never 8.2.
@@ -266,7 +268,7 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
 
   # ADR 0012: a --with dependency is declared at `~> X.Y` of the version the host resolves, and the
   # Dummy app gets the host pieces Devise and CanCanCan expect. A private --gem-host publishes there.
-  test "GEN-039, GEN-041, GEN-045, GEN-046 --with=thecore_backend_commons depends on the host's resolved version and its suite passes" do
+  test "GEN-039, GEN-041, GEN-045, GEN-046, GEN-086 --with=thecore_backend_commons depends on the host's resolved version and its suite passes" do
     # The fixture host lockfile, not this suite's own: the Dummy app declares only this gem, so its
     # bundle resolves no Thecore ATOM (thecore ADR 0012/0014). 3.16.0 is published on RubyGems, so
     # the generated ATOM's own `bundle install` resolves it for real. The host app is the
@@ -453,6 +455,25 @@ class Thecore::Generators::AtomGeneratorTest < Rails::Generators::TestCase
     assert_equal "env -u BUNDLE_GEMFILE -u RUBYOPT #{Shellwords.join([Gem.ruby, '/gems/rubocop-rubocop'])}",
       command.call({}, { "rubocop" => [other], "rubocop-rails" => [rails] })
     assert_nil command.call({}, { "rubocop" => [rubocop] })
+  end
+
+  # Each half of the condition on its own: the forge and the gem server.
+  test "GEN-086 only a RubyGems ATOM on GitHub is told to register a trusted publisher" do
+    { { forge: "github", gem_host: "rubygems.org" } => true,
+      { forge: "github", gem_host: "gems.example.com" } => false,
+      { forge: "gitlab", gem_host: "rubygems.org" } => false }.each do |choice, told|
+      options = { non_interactive: true, summary: "TCP Debugger", description: "Debugs", author: "Alchemic IT",
+                  email: "dev@alchemic.it", url: "https://github.com/example/tcp_debugger" }.merge(choice)
+      generator = Thecore::Generators::AtomGenerator.new(["tcp_debugger"], options, destination_root: destination_root)
+
+      out = capture(:stdout) do
+        generator.collect_metadata
+        generator.print_next_steps
+      end
+
+      assert_includes out, "tcp_debugger is in"
+      assert_equal told, out.include?("trusted publisher"), choice.inspect
+    end
   end
 
   test "GEN-038 interactively each field and the forge are asked until valid" do

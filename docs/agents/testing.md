@@ -66,6 +66,8 @@ Key test files (every test name starts with the Behaviour inventory entry ids it
   See `docs/agents/atom-generator.md` for why its `destination` isn't under this gem's own `tmp/`.
 - `test/generators/thecore/repo_files_test.rb` — the standard `database.yml` naming rule (rendered
   in a clean process from Workspace, git and lone folders), forges, the gem shipping every repo file.
+- `test/generators/thecore/trusted_publisher_test.rb` — what a new RubyGems ATOM's author registers on
+  RubyGems, and the wording when `--url` is not a GitHub repository (GEN-086).
 - `test/generators/thecore/line_rubocop_test.rb` — the gem's copy of the line's rubocop base against the
   line's (network), and the offline autocorrect's config.
 - `test/generators/thecore/workspace_layout_test.rb` — `atoms_dir`, the outside-a-Workspace error, ATOM
